@@ -6,6 +6,17 @@
 
 StarFolio is an open-source, local-first reader for archiving web pages. Queue a link for a configured local Agent to verify and archive, or import a browser-saved file yourself. Preserve article text, visible comments, author/profile references, and images, then reread them with a shared site-specific stylesheet. Captures stay in your private local data directory, not in the organization repository.
 
+## Install on Apple Silicon macOS 12+
+
+```sh
+brew install --cask stardreamtech/tap/starfolio
+open -a StarFolio
+```
+
+Includes the `folio` CLI. This release is ad-hoc signed and has not been notarized by Apple. macOS may block first launch. Back up existing data and move any manual install aside first. In Settings, check for an update and choose **更新并重启** to upgrade through Homebrew and relaunch. Opt-in startup and daily checks are off by default.
+
+**X 博主备份** groups posts by author. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+
 ## Features
 
 - Tauri 2 + Rust. Desktop targets: macOS, Windows, and Linux. Platform projects can also be generated for iOS and Android.
@@ -59,7 +70,7 @@ On Android, run `npm run tauri -- android init`, then `npm run tauri -- android 
 
 ## About and updates
 
-The GitHub icon opens the project repository. **关于** (About) shows the current version. Signed desktop builds can check manually or opt into checks at startup (off by default). A new version is offered first; only **安装并重启** (Install and restart) downloads the package, verifies its signature and signed version, and installs it. Updates do not send or modify archives. Preview builds without a configured key and mobile builds do not offer in-app updates. See [packaging and local verification](docs/updates.md).
+Settings shows the version and a GitHub link. Signed desktop builds can check manually or opt into checks at startup (off by default). A new version is offered first; only **更新并重启** (Install and restart) downloads the package, verifies its signature and signed version, and installs it. Updates do not send or modify archives. Preview builds without a configured key and mobile builds do not offer in-app updates. See [packaging and local verification](docs/updates.md).
 
 ## Organizing and migrating archives (0.2)
 

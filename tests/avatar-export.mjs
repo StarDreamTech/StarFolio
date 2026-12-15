@@ -168,3 +168,16 @@ function bookmark(htmlName, jsName) {
 }
 
 console.log('Avatar export: both bookmarks match source; matched authors only, with retained evidence across renders.');
+
+{
+  const { el, text, body, ctx } = fixture('https://x.com/Author');
+  const post = (user,id,...extra) => el('article',{'data-testid':'tweet'},
+    el('a',{href:'/'+user+'/status/'+id},el('time',{datetime:'2026-01-01'})),
+    text('div',{'data-testid':'tweetText'},'body '+id),...extra);
+  body.append(el('div',{'data-testid':'primaryColumn'},post('Author',1),post('Other',2),
+    post('author',3),post('author',3),post('Author',4,el('a',{'data-testid':'tweet-text-show-more-link'}))));
+  const result=runInNewContext(bookmark('x-bookmark.html','x-export.js').replace('((captureOnly=false)=>{','((captureOnly=true)=>{'),ctx);
+  assert.equal(result.format,'starfolio.x-profile.v1');
+  assert.equal(result.posts.map(p=>p.id).join(','),'1,3');
+  assert(result.posts.every(p=>p.schemaVersion===3&&p.comments.length===0));
+}

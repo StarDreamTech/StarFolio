@@ -35,10 +35,10 @@ struct Record {
     sha256: String,
 }
 pub(crate) struct Cache<'a> {
-    root: &'a Path,
-    media: &'a HashMap<String, String>,
+    pub(crate) root: &'a Path,
+    pub(crate) media: &'a HashMap<String, String>,
 }
-fn bounded(root: &Path, path: &str, limit: u64) -> Result<Vec<u8>> {
+pub(crate) fn bounded(root: &Path, path: &str, limit: u64) -> Result<Vec<u8>> {
     ensure!(
         !path.contains(['\\', ':'])
             && Path::new(path)
@@ -163,7 +163,7 @@ pub fn import_collection(root: &Path, src: &Path) -> Result<usize> {
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
-fn post_url(v: &Value) -> Result<Url> {
+pub(crate) fn post_url(v: &Value) -> Result<Url> {
     let u = Url::parse(text(v, "url"))?;
     let id = text(v, "id");
     let h = u.path_segments().and_then(|mut p| p.next()).unwrap_or("");

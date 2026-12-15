@@ -5,6 +5,9 @@ use tauri::AppHandle;
 pub(super) struct AppInfo {
     version: String,
     update_supported: bool,
+    homebrew: bool,
+    ego: bool,
+    desktop: bool,
 }
 
 fn supported(h: &AppHandle) -> bool {
@@ -36,9 +39,16 @@ fn supported(h: &AppHandle) -> bool {
 
 #[tauri::command]
 pub(super) fn app_info(h: AppHandle) -> AppInfo {
+    #[cfg(target_os = "macos")]
+    let homebrew = crate::brew::managed();
+    #[cfg(not(target_os = "macos"))]
+    let homebrew = false;
     AppInfo {
+        homebrew,
+        desktop: cfg!(desktop),
+        ego: cfg!(desktop) && crate::profile::executable().is_some(),
         version: h.package_info().version.to_string(),
-        update_supported: supported(&h),
+        update_supported: homebrew || supported(&h),
     }
 }
 
@@ -75,6 +85,13 @@ async fn pending(h: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, 
 
 #[tauri::command]
 pub(super) async fn check_update(h: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    if crate::brew::managed() {
+        return tauri::async_runtime::spawn_blocking(crate::brew::check)
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(super::msg);
+    }
     #[cfg(desktop)]
     return Ok(pending(&h).await?.map(|update| update.version));
     #[cfg(not(desktop))]
@@ -86,6 +103,15 @@ pub(super) async fn check_update(h: AppHandle) -> Result<Option<String>, String>
 
 #[tauri::command]
 pub(super) async fn install_update(h: AppHandle, version: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if crate::brew::managed() {
+        tauri::async_runtime::spawn_blocking(move || crate::brew::install(&version))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(super::msg)?;
+        h.request_restart();
+        return Ok(());
+    }
     #[cfg(desktop)]
     {
         use std::time::Duration;

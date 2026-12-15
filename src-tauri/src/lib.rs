@@ -1,5 +1,8 @@
 pub mod ai;
 pub mod avatars;
+#[cfg(all(target_os = "macos", any(feature = "app", test)))]
+#[cfg_attr(not(feature = "app"), allow(dead_code))]
+mod brew;
 mod collection;
 #[cfg(any(feature = "app", test))]
 mod copy;
@@ -10,16 +13,20 @@ mod app;
 mod clipboard;
 mod discussion;
 mod extract;
-mod network;
 mod local_media;
-pub mod translation;
+mod network;
+#[cfg(any(feature = "app", test))]
+#[cfg_attr(not(feature = "app"), allow(dead_code))]
+mod profile;
 pub mod queue;
-pub use local_media::{import_local_image, restore_x_cover, LocalImage};
+pub mod translation;
+pub mod x_backup;
 use anyhow::{bail, ensure, Context, Result};
 #[cfg(feature = "app")]
 pub use app::run;
 use chrono::Utc;
 use extract::esc;
+pub use local_media::{import_local_image, restore_x_cover, LocalImage};
 use network::{public, Net};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -95,6 +102,10 @@ pub struct Summary {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chinese_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_file: Option<String>,
     pub saved: String,
     pub kind: String,
     pub posts: usize,
@@ -299,7 +310,13 @@ fn make(
         .and_then(|d| {
             serde_json::from_str::<serde_json::Value>(d)
                 .ok()
-                .filter(|v| v["source"] == "x" || matches!(v["format"].as_str(), Some("starfolio.article.v1" | "starfolio.v2ex.v1")))
+                .filter(|v| {
+                    v["source"] == "x"
+                        || matches!(
+                            v["format"].as_str(),
+                            Some("starfolio.article.v1" | "starfolio.v2ex.v1")
+                        )
+                })
                 .map(|v| {
                     digest(
                         format!(
@@ -354,7 +371,17 @@ fn make(
             let v: serde_json::Value = serde_json::from_str(data)?;
             if v["source"] == "x" {
                 let (t, e) = collection::x_post(&v, &u, &mut grab)?;
-                (if v["format"] == "article" { "X · 长文" } else { collection::X_DISCUSSION }, t, e, vec![], None)
+                (
+                    if v["format"] == "article" {
+                        "X · 长文"
+                    } else {
+                        collection::X_DISCUSSION
+                    },
+                    t,
+                    e,
+                    vec![],
+                    None,
+                )
             } else if v["format"] == "starfolio.v2ex.v1" {
                 let (t, e, m) = collection::v2ex(&v, &u, &mut grab)?;
                 unknown_missing = m;
@@ -445,6 +472,10 @@ fn make(
         author: shelf_author(&site, kind, &entries),
         site,
         url: u.into(),
+        published: entries.first().and_then(|e| e.date.clone()),
+        avatar_file: entries
+            .first()
+            .and_then(|e| e.avatar.as_ref().map(|a| a.file.clone())),
         saved: tin.to_rfc3339(),
         kind: kind.into(),
         category: imported_category.unwrap_or_else(|| category(kind).into()),
@@ -517,12 +548,17 @@ pub fn list(root: &Path) -> Result<Vec<Summary>> {
         if key(&d.file_name().to_string_lossy()) {
             let dir = d.path();
             let mut s: Summary = serde_json::from_slice(&fs::read(dir.join("summary.json"))?)?;
-            if s.author.is_none() {
-                // Older summaries omit authors. Read the saved main post without rewriting the archive.
-                s.author = fs::read(dir.join("manifest.json"))
-                    .ok()
-                    .and_then(|data| serde_json::from_slice::<Capture>(&data).ok())
-                    .and_then(|c| shelf_author(&s.site, &s.kind, &c.entries));
+            // Resolve old authors, portraits and publication times without rewriting snapshots.
+            if s.author.is_none() || s.published.is_none() || s.avatar_file.is_none() {
+                if let Ok(c) = snapshot(root, &s.id) {
+                    if s.author.is_none() {
+                        s.author = shelf_author(&s.site, &s.kind, &c.entries);
+                    }
+                    if let Some(main) = c.entries.first() {
+                        s.published = main.date.clone();
+                        s.avatar_file = main.avatar.as_ref().map(|a| a.file.clone());
+                    }
+                }
             }
             if s.category.is_empty() {
                 s.category = category(&s.kind).into()
@@ -533,8 +569,8 @@ pub fn list(root: &Path) -> Result<Vec<Summary>> {
                 }
             }
             s.title = s.display_title(&s.title).into_owned();
-            s.chinese_title = translation::chinese_title(&dir)
-                .map(|title| s.display_title(&title).into_owned());
+            s.chinese_title =
+                translation::chinese_title(&dir).map(|title| s.display_title(&title).into_owned());
             r.push(s);
         }
     }
@@ -557,8 +593,16 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
     } else {
         format!("<a href=\"{}\">原文</a> · ", esc(&s.url))
     };
-    let count = if s.kind == local_media::LOCAL_IMAGE { "图片收藏".into() } else { format!("{} 条正文与评论", s.posts) };
-    let label = if translated { "<p>中文译文 · 评论保留原文</p>" } else { "" };
+    let count = if s.kind == local_media::LOCAL_IMAGE {
+        "图片收藏".into()
+    } else {
+        format!("{} 条正文与评论", s.posts)
+    };
+    let label = if translated {
+        "<p>中文译文 · 评论保留原文</p>"
+    } else {
+        ""
+    };
     // Standalone HTML is verified byte-for-byte; apply the display limit to old archives in the app only.
     let title = if app_times {
         s.display_title(&s.title)
@@ -585,7 +629,10 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
         } else {
             format!("<a href=\"{}\">#{}</a>", esc(&e.url), e.number)
         };
-        h += &format!("<article class=\"post\" id=\"p{}\"><p class=\"meta\">{face}{post_link} · {by}", e.number);
+        h += &format!(
+            "<article class=\"post\" id=\"p{}\"><p class=\"meta\">{face}{post_link} · {by}",
+            e.number
+        );
         if let Some(v) = &e.uid {
             h += &format!(" · ID {}", esc(v))
         }
@@ -598,6 +645,38 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
         }
         if let Some(n) = e.reply {
             h += &format!(" · 回复 <a href=\"#p{n}\">#{n}</a>")
+        }
+        if app_times && s.kind.starts_with("X ·") {
+            if e.source_fields
+                .get("relation")
+                .is_some_and(|r| r == "author-visible-reply")
+            {
+                h += " · 作者回复";
+            }
+            if e.number == 1 {
+                if let Some(m) = e.source_fields.get("metrics") {
+                    let stats = [
+                        ("likes", "赞"),
+                        ("reposts", "转帖"),
+                        ("bookmarks", "收藏"),
+                        ("views", "浏览"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(k, label)| {
+                        let v = m.get(k)?;
+                        let text = if v.is_number() {
+                            v.to_string()
+                        } else {
+                            v.as_str()?.trim().to_string()
+                        };
+                        (!text.is_empty()).then(|| format!("{} {}", esc(&text), label))
+                    })
+                    .collect::<Vec<_>>();
+                    if !stats.is_empty() {
+                        h += &format!("</p><p class=\"meta\">备份时 · {}", stats.join(" · "));
+                    }
+                }
+            }
         }
         h += &format!("</p><div class=\"body\">{}</div></article>", e.html)
     }

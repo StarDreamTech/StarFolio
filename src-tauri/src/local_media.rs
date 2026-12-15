@@ -100,6 +100,8 @@ pub fn import_local_image(root: &Path, path: &Path, meta: LocalImage) -> Result<
         site: site.into(),
         url: source.map(|u| u.to_string()).unwrap_or_default(),
         title: title.into(),
+        published: None,
+        avatar_file: None,
         saved: Utc::now().to_rfc3339(),
         kind: LOCAL_IMAGE.into(),
         posts: 1,

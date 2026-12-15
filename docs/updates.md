@@ -1,5 +1,13 @@
 # 星藏桌面更新
 
+## Homebrew 版（自 0.3.0 起）
+
+Apple Silicon 上通过 Cask 安装的应用优先使用 Homebrew。应用包路径和 Caskroom 当前版本链接必须匹配。检查时只请求官方 Tap 的星藏 Cask，解析稳定版版本号。用户确认后复查版本，执行 `brew update`，对照 `brew info --json=v2 --cask` 的名称、当前及目标版本，再运行指定 Cask 的 `brew upgrade`。校验新 Cask 链接、应用标识、版本及签名完整性后，由 Tauri 请求重启。自动检查默认关闭。手动解压版不会冒充 Cask 安装。
+
+发布时同步修改 Cargo、npm 和 Tauri 版本，在 Apple Silicon 上依次运行 `npm ci`、`npm test`、`tools/package-macos.sh`。发布 `target/` 下的 ZIP 及 SHA-256，再同步 Tap 的 `Casks/starfolio.rb`。包内应用采用 ad-hoc 签名，未公证。Cask 必须固定 SHA-256 且保留用户书架。
+
+## 其他桌面版的签名更新
+
 源码中的更新地址固定为本项目 GitHub Releases 的 `latest.json`，只通过 HTTPS 检查和下载；清单中的下载地址必须在本仓库的正式发布资产路径下。发行包需内置维护者的更新**公钥**。默认构建没配置公钥，不会发起更新请求；Android/iOS 不启用更新器。桌面更新与书架目录分开。
 
 ## 准备签名构建（不发布）

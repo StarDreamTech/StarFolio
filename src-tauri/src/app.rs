@@ -153,12 +153,86 @@ fn open_link(h: AppHandle, url: String) -> Result<(), String> {
     })()
     .map_err(msg)
 }
+#[tauri::command]
+async fn import_directory(h: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let r = root(&h).map_err(msg)?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(dir) = h
+                .dialog()
+                .file()
+                .set_title("选择 X 博主目录或星藏资料集")
+                .blocking_pick_folder()
+            else {
+                return Ok(None);
+            };
+            let src = dir.into_path()?;
+            if src.join("catalog.json").is_file() {
+                let before = list(&r)?.len();
+                let count = import_collection(&r, &src)?;
+                let added = list(&r)?.len().saturating_sub(before);
+                return Ok(Some(format!("已核对 {count} 条资料，新增 {added} 篇")));
+            }
+            let report = x_backup::import_blog(&r, &src)?;
+            Ok(Some(format!(
+                "@{} · 新增 {} 篇，已存在 {} 篇，{} 条回复，缺图 {} 处",
+                report.handle, report.added, report.skipped, report.replies, report.missing_images
+            )))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = h;
+        Err("目录导入仅适用于桌面版".into())
+    }
+}
+
+#[tauri::command]
+async fn import_profile(h: AppHandle, content: String) -> Result<x_backup::Report, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || x_backup::import_profile(&r, &content))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
+async fn backup_profile(h: AppHandle, handle: String, limit: usize) -> Result<String, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || profile::backup(&r, &handle, limit))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
+fn open_bookmark(h: AppHandle) -> Result<(), String> {
+    (|| {
+        let dir = h.path().app_local_data_dir()?;
+        create_dir(&dir)?;
+        let path = dir.join("StarFolio-X.html");
+        atomic(&path, include_bytes!("../../tools/x-bookmark.html"))?;
+        h.opener()
+            .open_path(path.to_string_lossy().into_owned(), None::<&str>)?;
+        Ok(())
+    })()
+    .map_err(msg)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
-    builder.invoke_handler(tauri::generate_handler![
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    builder
+        .invoke_handler(tauri::generate_handler![
             updates::app_info,
             updates::check_update,
             updates::install_update,
@@ -174,6 +248,10 @@ pub fn run() {
             image,
             avatar_image,
             open_link,
+            import_directory,
+            import_profile,
+            open_bookmark,
+            backup_profile,
             import_file
         ])
         .run(tauri::generate_context!())
