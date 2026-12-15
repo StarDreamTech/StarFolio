@@ -25,11 +25,13 @@ function portrait(s){
 }
 function decorateCard(button,s,meta){
   const stats=document.createElement('span');stats.className='stats';
-  const date=displayTime(sortMode()==='saved'?s.saved:s.published||s.saved);
-  const label=sortMode()==='saved'||!s.published?'归档':'发布';
+  const byDate=['published','oldest'].includes(sortMode());
+  const date=byDate
+    ? (Number.isFinite(Date.parse(s.published))?'发布于 '+displayTime(s.published).slice(0,16):'发布时间未记录')
+    : '归档于 '+displayTime(s.saved)?.slice(0,16);
   const tags=(s.tags||[]).slice(0,2).map(x=>'#'+x);
   button.title=meta.textContent+' · '+[s.category,...(s.tags||[])].join(' · ');
-  meta.textContent=[s.author?.label,s.site,label+'于 '+date?.slice(0,16),...tags].filter(Boolean).join('  ·  ');
+  meta.textContent=[s.author?.label,s.site,date,...tags].filter(Boolean).join('  ·  ');
   if(s.missing_images+s.missing_posts){
     const warning=document.createElement('em');warning.textContent='部分缺失';stats.append(warning);
   }

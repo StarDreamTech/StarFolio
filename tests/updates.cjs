@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('n
 const script=fs.readFileSync('ui/updates.js','utf8'), markup=fs.readFileSync('ui/index.html','utf8');
 const key='starfolio.autoUpdate';
 const tick=()=>new Promise(setImmediate);
-function boot({supported=true, saved, update='0.2.3', checkError}={}){
+function boot({homebrew=false,supported=true, saved, update='0.2.3', checkError}={}){
   const elements=new Map(), calls=[], storage=new Map(), toasts=[];
   if(saved)storage.set(key,saved);
   const $=id=>{
@@ -11,9 +11,9 @@ function boot({supported=true, saved, update='0.2.3', checkError}={}){
     return elements.get(id);
   };
   let releaseInstall;
-  const ctx={$,status:m=>toasts.push(m),window:{localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}},async invoke(cmd,args){
+  const ctx={$,setInterval(){},status:m=>toasts.push(m),window:{localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}},async invoke(cmd,args){
     calls.push([cmd,args]);
-    if(cmd==='app_info')return {version:'0.2.2',update_supported:supported};
+    if(cmd==='app_info')return {version:'0.2.2',update_supported:supported,homebrew};
     if(cmd==='check_update'){if(checkError)throw Error('模拟断网');return update}
     if(cmd==='install_update')return new Promise((_,no)=>{releaseInstall=no});
   }};
@@ -50,5 +50,14 @@ function boot({supported=true, saved, update='0.2.3', checkError}={}){
   assert.equal(d.$('aboutPanel').open,false); assert.match(d.$('updateState').textContent,/模拟断网/);
   const e=boot({saved:'on',supported:false}); await tick();
   assert.deepEqual(e.calls.map(x=>x[0]),['app_info']); assert.equal(e.$('checkUpdate').hidden,true);
+  const brew=boot({homebrew:true,saved:'on'}); await tick();
+  assert.equal(brew.$('aboutPanel').open,false);
+  assert.equal(brew.$('versionHint').textContent,'有新版本');
+  assert.match(brew.$('appVersion').textContent,/Homebrew/);
+  assert.match(brew.$('updateState').textContent,/Homebrew/);
+  assert.equal(brew.$('installUpdate').hidden,false);
+  const latest=boot({homebrew:true,update:null});await tick();
+  await latest.$('checkUpdate').onclick();
+  assert.equal(latest.$('versionHint').textContent,'v0.2.2');
   console.log('About: GitHub URL, version, opt-in startup check, consent, offline and signature failure UI OK');
 })().catch(e=>{console.error(e);process.exitCode=1});

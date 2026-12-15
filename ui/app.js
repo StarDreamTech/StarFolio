@@ -91,8 +91,11 @@ function cards(){
   authorOptions(candidates);
   const author=$('author').value,rows=author?candidates.filter(s=>authorKey(s)===author):candidates;
   const mode=sortMode();
-  const time=s=>Date.parse(s.published||s.saved)||0;
-  if(mode==='published'||mode==='oldest')rows.sort((a,b)=>(time(b)-time(a))*(mode==='oldest'?-1:1));
+  if(mode==='published'||mode==='oldest')rows.sort((a,b)=>{
+    const left=Date.parse(a.published),right=Date.parse(b.published);
+    if(!Number.isFinite(left)||!Number.isFinite(right))return Number(isNaN(left))-Number(isNaN(right));
+    return (left-right)*(mode==='oldest'?1:-1);
+  });
   if(mode==='replies')rows.sort((a,b)=>b.posts-a.posts);
   currentRows=rows;
   if(typeof navigation==='function')navigation();

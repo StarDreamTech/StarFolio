@@ -2,7 +2,7 @@
 (() => {
   const panel=$('aboutPanel'), auto=$('autoUpdate'), check=$('checkUpdate'), install=$('installUpdate');
   const close=$('dismissAbout'), state=$('updateState'), pref='starfolio.autoUpdate';
-  let homebrew=false,supported=false, busy=false, version;
+  let homebrew=false,supported=false, busy=false, version, current;
   const sync=()=>{check.disabled=busy; install.disabled=busy; close.disabled=busy; install.hidden=!version};
   const show=()=>{if(!panel.open)panel.showModal()};
   $('aboutBtn').onclick=show;
@@ -22,7 +22,7 @@
       if(homebrew&&version){
         state.textContent=`发现 ${version}，将通过 Homebrew 升级并校验安装结果。`;
         $('versionHint').textContent='有新版本';
-      }else if(homebrew)$('versionHint').textContent='';
+      }else if(homebrew)$('versionHint').textContent='v'+current;
       if(version&&automatic&&!homebrew)show();
     }catch(e){state.textContent='检查更新失败：'+e}
     finally{busy=false;sync()}
@@ -39,6 +39,7 @@
     $('appVersion').textContent=`版本 ${info.version}`;
     $('direct').hidden=!info.ego;
     $('pickFolder').hidden=info.desktop===false;
+    current=info.version;
     homebrew=info.homebrew;
     supported=info.update_supported;
     $('versionHint').textContent='v'+info.version;

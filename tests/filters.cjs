@@ -79,5 +79,16 @@ setImmediate(async()=>{
   await vm.runInContext('refresh()',ctx);
   set('find','独特句子'); count(1);
   assert.equal(el('items').children[0].children[0].textContent,'Image with text');
+  el('clearFilters').onclick();
+  rows.splice(0,rows.length,...[
+    ['No date',null],['Older','2023-01-01'],['Newer','2026-01-01'],
+  ].map(([title,published],id)=>({id,title,published,saved:'2026-12-01',kind:'X · 可见讨论'})));
+  el('sort').value='published';
+  await vm.runInContext('refresh()',ctx);
+  const titles=()=>el('items').children.map(b=>b.children[0].textContent);
+  assert.deepEqual(titles(),['Newer','Older','No date']);
+  el('sort').value='oldest';
+  await vm.runInContext('refresh()',ctx);
+  assert.deepEqual(titles(),['Older','Newer','No date']);
   console.log('Shelf: author counts, combined filters, pagination, boundaries and reader return OK');
 });
