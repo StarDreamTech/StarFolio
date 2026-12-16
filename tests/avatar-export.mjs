@@ -181,3 +181,20 @@ console.log('Avatar export: both bookmarks match source; matched authors only, w
   assert.equal(result.posts.map(p=>p.id).join(','),'1,3');
   assert(result.posts.every(p=>p.schemaVersion===3&&p.comments.length===0));
 }
+
+{
+  const {el,text,body,document,ctx,saved}=fixture('https://x.com/Writer/status/42');
+  const photo=(n,id=42)=>el('a',{href:'/Writer/status/'+id+'/photo/'+n},
+     el('img',{src:'https://pbs.twimg.com/media/p'+n+'?format=jpg'}));
+  const first=photo(1);
+  const main=el('article',{'data-testid':'tweet'},
+    el('a',{href:'/Writer/status/42'},el('time',{datetime:'2026-12-11'})),
+    text('div',{'data-testid':'tweetText'},'A gallery'),first,photo(11,404));
+  body.append(el('div',{'data-testid':'primaryColumn'},main));
+  runInNewContext(bookmark('x-bookmark.html','x-export.js'),ctx);
+  first.remove();
+  for(let n=10;n>=2;n--)main.append(photo(n));
+  main.append(photo(2));
+  document.getElementById('sf-x-export').querySelectorAll('button').find(b=>b.textContent==='保存 JSON').click();
+  assert.deepEqual(saved().images.map(i=>i.position),[1,2,3,4,5,6,7,8,9,10]);
+}

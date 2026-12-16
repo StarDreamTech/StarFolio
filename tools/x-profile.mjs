@@ -41,8 +41,39 @@ try {
   }
   for(const id of ids){
     await load(base+'/status/'+id);
+    // Wait for the target post, not an earlier article in the same thread.
+    await page.waitForFunction(id=>[...document.querySelectorAll('article time')].some(t=>
+      t.closest('a')?.pathname.endsWith('/status/'+id)),id,{timeout:12000});
     const post=await visible();
     if(!post||post.id!==id)throw Error('No original');
+    if(post.format!=='article'){
+      const slots=new Map();
+      function collectImages(row){
+        for(const image of row.images)slots.set(new URL(image.url).pathname,image);
+      }
+      collectImages(post);
+      let stable=0,required=0;
+      for(let n=0;n<8;n++){
+        await page.waitForTimeout(350);
+        const later=await visible();
+        if(!later||later.id!==id)throw Error('No original');
+        const before=slots.size;
+        collectImages(later);
+        const expected=await page.evaluate(id=>{
+          let highest=0;
+          for(const a of document.querySelectorAll('article a[href*="/photo/"]')){
+            const parts=a.pathname.split('/');
+            if(parts[3]===id&&parts[4]==='photo')highest=Math.max(highest,Number(parts[5])||0);
+          }
+          return highest;
+        },id);
+        required=Math.max(required,expected);
+        stable=before===slots.size&&slots.size>=required?stable+1:0;
+        if(stable>=3)break;
+      }
+      if(stable<3)throw Error('Carousel incomplete');
+      post.images=[...slots.values()].sort((a,b)=>(a.position??Infinity)-(b.position??Infinity));
+    }
     const comments=new Map(post.comments.map(c=>[c.id,c]));
     for(let n=0;n<4;n++){
       if(await page.evaluate(()=>[...document.querySelectorAll('[data-testid="primaryColumn"] [role="heading"]')]

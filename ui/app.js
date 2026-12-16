@@ -171,7 +171,32 @@ async function read(id, preserveReplies=false){const gen=++generation;const v=aw
   const original=$('openOriginal');
   original.hidden=!v.source_url;
   original.onclick=v.source_url ? ()=>invoke('open_link',{url:v.source_url}).catch(e=>status('无法打开原文：'+e,true)) : null;
-  if(!preserveReplies)$('copyReplies').checked=false;$('copyReplies').disabled=!(catalog.find(s=>s.id===id)?.posts>1);siteCss=v.site_css;setAudit(v.audit);if(!$('library').hidden)shelfScroll=window.scrollY;$('library').hidden=true;$('reader').hidden=false;observer?.disconnect();const f=$('frame');f.onload=()=>{if(gen!==generation)return;const d=f.contentDocument;if(!d)return;const s=d.createElement('style');s.textContent=v.css+'\n'+siteCss;d.head.append(s);const box=d.querySelector('main');box.innerHTML=v.html;showReaderTimes(d);d.addEventListener('click',ev=>{const a=ev.target.closest?.('a[href]');if(!a)return;ev.preventDefault();const href=a.getAttribute('href');if(/^#p\d+$/.test(href))d.getElementById(href.slice(1))?.scrollIntoView();else if(/^https?:\/\//i.test(href))invoke('open_link',{url:href}).catch(e=>status(String(e)))});const jobs=new Map();observer=new IntersectionObserver(changes=>{for(const c of changes){if(!c.isIntersecting)continue;observer.unobserve(c.target);const el=c.target,name=el.dataset.avatar||el.dataset.local,key=(el.dataset.avatar?'avatar:':'image:')+name;if(!jobs.has(key))jobs.set(key,el.dataset.avatar?invoke('avatar_image',{name}):invoke('image',{id,name}));jobs.get(key).then(data=>{if(gen===generation)el.src=data}).catch(()=>{el.alt='本地图片无法读取'})}},{root:d,rootMargin:'280px'});box.querySelectorAll('img[data-local],img[data-avatar]').forEach(el=>observer.observe(el))};f.srcdoc='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"></head><body><main></main></body></html>'}
+  if(!preserveReplies)$('copyReplies').checked=false;$('copyReplies').disabled=!(catalog.find(s=>s.id===id)?.posts>1);siteCss=v.site_css;setAudit(v.audit);if(!$('library').hidden)shelfScroll=window.scrollY;$('library').hidden=true;$('reader').hidden=false;observer?.disconnect();const f=$('frame');f.onload=()=>{if(gen!==generation)return;const d=f.contentDocument;if(!d)return;const s=d.createElement('style');s.textContent=v.css+'\n'+siteCss;d.head.append(s);const box=d.querySelector('main');box.innerHTML=v.html;showReaderTimes(d);d.addEventListener('click',ev=>{const a=ev.target.closest?.('a[href]');if(!a)return;ev.preventDefault();const href=a.getAttribute('href');if(/^#p\d+$/.test(href))d.getElementById(href.slice(1))?.scrollIntoView();else if(/^https?:\/\//i.test(href))invoke('open_link',{url:href}).catch(e=>status(String(e)))});
+    const jobs=new Map();
+    async function loadImage(el){
+      if(gen!==generation||el.hasAttribute('src'))return;
+      const name=el.dataset.avatar||el.dataset.local;
+      const key=(el.dataset.avatar?'avatar:':'image:')+name;
+      if(!jobs.has(key))jobs.set(key,el.dataset.avatar?invoke('avatar_image',{name}):invoke('image',{id,name}));
+      try{
+        const data=await jobs.get(key);
+        if(gen===generation)el.src=data;
+      }catch{el.alt='本地图片无法读取'}
+    }
+    const groups=typeof mountGalleries==='function'?mountGalleries(d,box,loadImage):new Map();
+    observer=new IntersectionObserver(changes=>{
+      for(const {target,isIntersecting} of changes){
+        if(!isIntersecting||gen!==generation)continue;
+        observer.unobserve(target);
+        if(groups.has(target))groups.get(target)();
+        else loadImage(target);
+      }
+    },{root:d,rootMargin:'280px'});
+    for(const group of groups.keys())observer.observe(group);
+    box.querySelectorAll('img[data-local],img[data-avatar]').forEach(el=>{
+      if(!el.closest('.album'))observer.observe(el);
+    });
+  };f.srcdoc='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; form-action \'none\'; base-uri \'none\'"></head><body><main></main></body></html>'}
 $('back').onclick=()=>{++generation;active=null;observer?.disconnect();const f=$('frame');f.onload=null;f.srcdoc='';$('reader').hidden=true;$('library').hidden=false;window.scrollTo(0,shelfScroll)};$('find').oninput=searchShelf;$('edit').onclick=()=>{$('css').value=siteCss;$('styler').showModal()};$('apply').onclick=async()=>{if(!active)return;try{await invoke('style',{id:active,css:$('css').value});$('styler').close();await read(active);status('已对该站点的全部归档应用样式。')}catch(e){status(String(e))}};
 function startup(){refresh().catch(e=>status('无法打开书架：'+e,true));showQueue()}
 if(document.readyState==='loading'||document.readyState==='interactive')document.addEventListener('DOMContentLoaded',startup,{once:true});

@@ -1,7 +1,7 @@
 // Manual export of publicly displayed originals. No requests, browser storage or account actions.
 ((captureOnly=false)=>{
  const path=location.pathname.match(/^\/([\w]+)\/status\/(\d+)\/?$/);
-const profile=location.pathname.match(/^\/(\w{1,20})\/?$/);
+ const profile=location.pathname.match(/^\/(\w{1,20})\/?$/);
  if(!['x.com','twitter.com'].includes(location.hostname)||(!path&&!profile)||document.getElementById('sf-x-export'))return;
  const source=location.href.split(/[?#]/)[0],author=(profile||path)[1],mainId=path?.[2],rows=new Map(),blocked=new Set();
  const nested='article,blockquote,div[role="link"],[data-testid="quoteTweet"],[data-testid="tweetText"],[data-testid="card.wrapper"]';
@@ -69,7 +69,24 @@ const profile=location.pathname.match(/^\/(\w{1,20})\/?$/);
   if(view&&!long)continue;
   const body=find('[data-testid="tweetText"]'),text=body?.innerText||'';const name=find('[data-testid="User-Name"]')?.innerText.split('\n')[0]||handle;
   if(!profile&&id!==mainId&&spam.test([name,handle,text].join(' '))){blocked.add(id);continue}
-  const images=[...el.querySelectorAll('[data-testid="tweetPhoto"] img')].filter(owns).map(i=>({alt:i.alt,url:media(i)})).filter(i=>i.url);
+  // A carousel may rerender with only part of the slides mounted. Preserve
+  // earlier slots by media path and order the merged set by /photo/N.
+  const photos=new Map();
+  const remember=item=>photos.set(new URL(item.url).pathname,item);
+  for(const item of rows.get(id)?.images||[])remember(item);
+  for(const img of el.querySelectorAll('img')){
+   if(!owns(img))continue;
+   const url=media(img);
+   if(!url)continue;
+   const anchor=img.closest('a[href]');
+   const target=anchor&&new URL(anchor.href);
+   const slot=target?.pathname.match(/^\/\w+\/status\/(\d+)\/photo\/(\d+)$/);
+   if(slot&&(target.origin!==l.origin||slot[1]!==id))continue;
+   if(!slot&&!img.closest('[data-testid="tweetPhoto"]'))continue;
+   const position=slot?Number(slot[2]):photos.get(new URL(url).pathname)?.position;
+   remember({alt:img.alt,url,position});
+  }
+  const images=[...photos.values()].sort((a,b)=>(a.position??Infinity)-(b.position??Infinity));
   if(!long&&!text&&!images.length)continue;const links=[...(body?.querySelectorAll('a[href]')||[])].filter(a=>/^https?:/.test(a.href)).map(a=>({text:a.innerText,url:a.href}));
   const profileUrl=l.origin+'/'+handle, earlier=rows.get(id)?.author;
   const avatarUrl=avatar(el,owns,profileUrl)||(earlier?.profileUrl.toLowerCase()===profileUrl.toLowerCase()?earlier.avatarUrl:undefined);
