@@ -85,14 +85,16 @@ kbd{white-space:nowrap;font:12px system-ui;border:1px solid var(--border);border
 .stats em{color:var(--warn);font-style:normal}
 .card>svg{grid-area:1/4/3/5;color:var(--muted);opacity:.6;width:15px}
 #pager{margin-top:26px;justify-content:center;font-size:13px}
-#queuePanel summary{font-size:23px;font-weight:650;list-style:none;pointer-events:none}
+#queuePanel h1{font-size:23px;font-weight:650}
 #queueCount{font-size:13px;color:var(--muted)}
 #queueItems{padding:0}
 #queueItems li{border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;justify-content:space-between;padding:15px 0;overflow-wrap:anywhere}
 .tools{justify-content:center;padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap;gap:7px}
 .tools button{padding:7px 10px}
 #reader{display:flex;flex-direction:column;height:100vh}
-#frame{width:100%;border:0;flex:1;min-height:0}
+.reader-scroll{flex:1;min-height:0;overflow:auto}
+.reader-content{position:relative}
+#frame{display:block;width:100%;border:0;height:1px}
 dialog{color:var(--text);background:var(--bg);border:1px solid var(--border);box-shadow:0 20px 90px #041b1630;width:min(460px,94vw);border-radius:19px;padding:24px 26px;max-height:93vh}
 dialog::backdrop{background:#10262254;backdrop-filter:blur(3px)}
 dialog h2{margin-bottom:12px}
@@ -152,3 +154,66 @@ dialog .heading h2{margin-right:auto}
 #profileNote:not(:empty),#importState:not(:empty){padding:10px 12px;border-radius:9px;background:var(--hover);color:var(--text)}
 #profilePanel .row{justify-content:flex-start;gap:8px}
 #profilePanel .row button{padding-inline:10px}
+
+.tools .article-nav{display:flex;align-items:center;gap:4px}
+.article-nav button{width:34px;height:34px;padding:0}
+.article-nav #prevRead svg{transform:rotate(180deg)}
+.article-nav span{font-size:12px;min-width:52px;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
+button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969ca3;background:#eceef0;border-color:#e2e5e7;cursor:default}
+@media(prefers-color-scheme:dark){
+  button.quiet:disabled,.album-overlay .album-step:disabled{background:#303537;border-color:#383d40;color:#777f85}
+}
+.album-overlay{position:fixed;inset:0;background:#101514;margin:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;border-radius:0;overflow:hidden}
+.album-overlay::backdrop{background:#101514}
+.album-overlay .album-full{display:flex;align-items:stretch;justify-content:flex-start;overflow:auto;width:100%;height:100%;padding:0;border:0;cursor:zoom-in;background:transparent}
+.album-original{display:block;margin:auto;max-width:100%;max-height:100%;object-fit:contain;color:white}
+.album-full.actual .album-original{max-width:none;max-height:none;flex:none}
+.album-overlay .album-full.actual{cursor:zoom-out}
+.album-overlay .album-step,.album-close,.album-overlay .album-index{position:absolute;display:grid;place-items:center;padding:0;width:40px;height:40px;border-radius:50%;background:#ffffffed;color:#192223;font:400 26px/1 system-ui,sans-serif}
+.album-overlay .album-step:enabled:hover,.album-close:hover{background:var(--primary);color:white}
+.album-overlay .album-step{top:50%;transform:translateY(-50%)}
+.album-overlay .prev,.album-overlay .album-index{left:16px}
+.album-overlay .next,.album-close{right:16px}
+.album-overlay .album-index,.album-close{top:16px}
+.album-overlay .album-index{border-radius:20px;font-size:13px;font-weight:600;width:auto;padding:0 14px;height:32px;font-variant-numeric:tabular-nums}
+.album-overlay .album-step:disabled{background:#545859;color:#969ca3}
+
+.album{position:absolute;visibility:hidden;top:0;left:0;width:100%;margin:0;min-height:4rem;line-height:1;--surface:#f3f6f5;--line:#e0e9e5;--glass:#ffffffed;--ink:var(--text);--paper:var(--bg)}
+@media(prefers-color-scheme:dark){
+  .album{--surface:#131819;--line:#35433e;--glass:#283533ed}
+}
+.album button{padding:0;border:0;border-radius:0;font:inherit;color:inherit;cursor:pointer;background:transparent}
+.album button:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.album-stage{position:relative;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.album .album-zoom{display:grid;place-items:center;width:100%;height:clamp(180px,var(--stage-height,44vh),386px);cursor:zoom-in}
+.album-zoom .illustration{width:auto;height:auto;max-width:100%;max-height:clamp(180px,var(--stage-height,44vh),386px);border-radius:0;object-fit:contain}
+.album-stage:only-child .album-zoom{height:auto;min-height:4rem}
+.album .album-step,.album .album-expand,.album .album-index{
+  display:grid;place-items:center;position:absolute;z-index:1;width:34px;height:34px;
+  border-radius:50%;color:var(--ink);background:var(--glass);box-shadow:0 2px 9px #102e2315,0 0 0 1px #20382f0d;
+  font:400 25px/1 system-ui,sans-serif
+}
+.album-step{top:50%;transform:translateY(-50%)}
+.album-step.prev,.album .album-index{left:12px}
+.album-step.next,.album-expand{right:12px}
+.album-expand,.album .album-index{top:12px}
+.album .album-expand{font-size:21px}
+.album .album-index{font-size:12px;font-weight:600;letter-spacing:.04em;border-radius:20px;width:auto;padding:0 12px;height:28px;display:grid;font-variant-numeric:tabular-nums}
+.album-stage button:enabled:not(.album-zoom):hover{background:var(--accent);color:var(--paper)}
+.album .album-step:disabled{opacity:1;box-shadow:none;background:#e5e7e9;color:#969ca3;cursor:default}
+@media(prefers-color-scheme:dark){
+  .album .album-step:disabled{background:#303537;color:#707879}
+}
+.album-rail{display:flex;gap:7px;overflow:auto;position:relative;padding:10px 1px 4px;scrollbar-width:thin}
+.album-thumb:first-child{margin-left:auto}
+.album-thumb:last-child{margin-right:auto}
+.album .album-thumb{border-radius:10px;overflow:hidden;flex:0 0 clamp(44px,7vw,60px);height:clamp(50px,8vw,68px);padding:2px;border:2px solid transparent}
+.album-thumb img{display:block;width:100%;height:100%;object-fit:cover;border-radius:6px;background:var(--surface)}
+.album .album-thumb[aria-pressed=true]{border-color:var(--accent)}
+.album .album-thumb:hover{background:var(--line)}
+@media(max-width:520px){
+  .album-stage{border-radius:12px}
+  .album-rail{gap:4px}
+  .album-step.prev,.album .album-index{left:7px}
+  .album-step.next,.album-expand{right:7px}
+}

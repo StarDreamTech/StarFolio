@@ -1,12 +1,20 @@
 {
   "name": "starfolio",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "tauri": "tauri",
-    "test": "node tests/filters.cjs && node tests/copy.cjs && node tests/timezone.cjs && node tests/language.cjs && node tests/open-original.cjs && node tests/updates.cjs && node tests/queue.cjs && node tests/avatar-export.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked"
+    "build": "node tools/build-ui.mjs",
+    "test:ui": "npm run build && node --test tests/ui.test.cjs",
+    "test": "npm run test:ui && node tests/avatar-export.mjs && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.4"
+    "@tauri-apps/cli": "2.12.4",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

@@ -1,6 +1,7 @@
 /target/
 **/target/
 /node_modules/
+/dist/
 /src-tauri/gen/schemas/
 # Real captures are always outside the source tree; defensive ignores for accidental copies.
 **/library/

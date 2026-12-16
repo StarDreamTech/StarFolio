@@ -1,0 +1,466 @@
+// Exercise the bundled React app. IPC and missing layout APIs are the only
+// stand-ins. WKWebView sandbox interactions also require the macOS smoke test.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { JSDOM } = require('jsdom')
+const markup = fs.readFileSync('dist/index.html','utf8')
+const bundle = fs.readFileSync('dist/app.js','utf8')
+const saved = '2025-02-04T02:33:44.123456+00:00'
+const row = (id, extra = {}) => ({
+  id:String(id), title:'Article ' + id, saved, posts:3, images:2, site:'example.org', ...extra
+})
+
+async function boot(t, {rows = [row(1)], info = {}, storage = {}, language = 'en-US', handlers = {}} = {}) {
+  const dom = new JSDOM(markup, {url:'https://localhost/', runScripts:'outside-only', pretendToBeVisual:true})
+  const w = dom.window, d = w.document, calls = [], errors = []
+  const $ = id => d.getElementById(id)
+  const all = selector => [...d.querySelectorAll(selector)]
+  const last = cmd => calls.filter(c => c.cmd === cmd).at(-1)?.args
+  const tick = async () => {
+    for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 2))
+    if (errors.length) throw errors[0]
+  }
+  t.after(() => {w.close(); assert.deepEqual(errors, [])})
+  w.addEventListener('error', event => errors.push(event.error))
+  Object.defineProperty(w.navigator,'language',{value:language})
+  Object.assign(w.localStorage, storage)
+  w.matchMedia = () => ({matches:false})
+  w.scrollTo = (x,y) => { w.scrollY = y }
+  w.HTMLDialogElement.prototype.showModal = function(){ this.open = true }
+  w.HTMLDialogElement.prototype.close = function(){ this.open = false }
+  w.ResizeObserver = class { observe(){} unobserve(){} disconnect(){} }
+  w.IntersectionObserver = class {
+    constructor(f) {this.f = f}
+    observe(target) {this.f([{target, isIntersecting:true}])}
+    unobserve(){}
+    disconnect(){}
+  }
+  w.__TAURI__ = {core:{invoke:async (cmd,args) => {
+    calls.push({cmd,args})
+    if (handlers[cmd]) return handlers[cmd](args)
+    switch (cmd) {
+      case 'app_info': return {version:'1.0.0', update_supported:true, ...info}
+      case 'catalog': return ['/synthetic',rows.slice()]
+      case 'archive_queue': return []
+      case 'read': return {html:'', css:'', site_css:''}
+      case 'copy_article': return [2,1]
+      case 'image': return 'data:image/png;base64,' + w.btoa(args.name)
+      case 'open_link': return
+      default: throw Error('Unexpected IPC ' + cmd)
+    }
+  }}}
+  w.eval(bundle)
+  await tick()
+  async function click(target) {
+    if (typeof target === 'string') target = $(target)
+    assert.ok(target)
+    target.click()
+    await tick()
+  }
+  async function set(id, value) {
+    const input = $(id)
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set
+    setter.call(input,value)
+    input.dispatchEvent(new w.Event(input.tagName === 'SELECT' ? 'change' : 'input', {bubbles:true}))
+    await tick()
+  }
+  async function frame() {
+    // jsdom does not navigate srcdoc by itself.
+    const iframe = $('frame')
+    assert.equal(iframe.getAttribute('sandbox'), 'allow-same-origin')
+    const doc = iframe.contentDocument
+    doc.open()
+    doc.write(iframe.srcdoc)
+    doc.close()
+    iframe.dispatchEvent(new w.Event('load'))
+    await tick()
+    await new Promise(resolve => w.requestAnimationFrame(resolve))
+    await tick()
+    return doc
+  }
+  return {w, d, $, all, calls, last, tick, click, set, frame, cards:() => all('#items button')}
+}
+
+test('ten photos, independent groups, boundary clicks, keyboard, expand, original size and dismiss', async t => {
+  const photo = n => '<img class="illustration" data-local="img'+n+'" alt="Photo '+n+'">'
+  const html = '<article class="post"><div class="body">' +
+    Array.from({length:10}, (_,i) => photo(i)).join(' \n') + '<p>Caption</p>' +
+    photo(10) + '<a href="https://example.org">' + photo(11) + '</a></div></article>'
+  const {w,d,click,cards,frame,tick,calls} = await boot(t, {handlers:{read:() => ({html})}})
+  await click(cards()[0])
+  const doc = await frame()
+  const [first,second] = d.querySelectorAll('.album')
+  const thumbs = [...first.querySelectorAll('.album-thumb')]
+  assert.equal(thumbs.length,10)
+  assert.equal(second.querySelector('.album-step'),null)
+  assert.ok(doc.querySelector('a img'))
+  const check = (i, root = first) => {
+    assert.equal(root.querySelector('.album-index').textContent, (i+1)+' / 10')
+    assert.equal(root.querySelector('.prev').disabled, i === 0)
+    assert.equal(root.querySelector('.next').disabled, i === 9)
+    assert.equal(root.querySelector('img').src, thumbs[i].firstChild.src)
+    assert.equal(thumbs[i].getAttribute('aria-pressed'),'true')
+  }
+  check(0)
+  await click(first.querySelector('.prev'))
+  check(0)
+  await click(first.querySelector('.next'))
+  check(1)
+  await click(thumbs[9])
+  check(9)
+  assert.equal(d.activeElement,thumbs[9])
+  thumbs[9].dispatchEvent(new w.KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}))
+  await tick()
+  check(9)
+  await click(first.querySelector('.album-expand'))
+  const modal = d.querySelector('.album-overlay')
+  assert.ok(modal.open)
+  check(9,modal)
+  await click(modal.querySelector('.prev'))
+  check(8,modal)
+  await click(modal.querySelector('.album-original'))
+  assert.ok(modal.querySelector('.actual'))
+  modal.dispatchEvent(new w.KeyboardEvent('keydown', {key:'ArrowLeft',bubbles:true}))
+  await tick()
+  check(7,modal)
+  assert.equal(modal.querySelector('.actual'),null)
+  await click(modal.querySelector('.album-close'))
+  check(7)
+  assert.equal(d.querySelector('.album-overlay'),null)
+  await click(second.querySelector('.album-zoom'))
+  assert.equal(d.querySelector('.album-original').alt,'Photo 10')
+  d.querySelector('.album-overlay').dispatchEvent(new w.Event('cancel',{cancelable:true}))
+  await tick()
+  assert.equal(d.querySelector('.album-overlay'),null)
+  assert.equal(calls.filter(c => c.cmd === 'image').length,12)
+  await click('back')
+  assert.equal(d.querySelector('iframe'),null)
+})
+
+test('shelf and article navigation respect the full filtered list, pages, scroll position and bounds', async t => {
+  const author = {key:'one', label:'Shared (@one)'}
+  const rows = Array.from({length:43},(_,i) => row(i+1,{author, title:i===42 ? 'Unique' : 'Extra '+i}))
+  const {w, $, d, last, click, set, cards} = await boot(t, {rows})
+  assert.equal(cards().length,20)
+  assert.equal($('author').options[1].text,'Shared (@one) · 43 篇')
+  assert.equal($('prevPage').disabled,true)
+  await click('prevPage')
+  assert.equal($('pageNumber').textContent,'第 1 / 3 页')
+  await click('nextPage')
+  assert.equal(d.activeElement, $('shelfTitle'))
+  assert.equal($('count').textContent,'显示第 21–40 篇 · 匹配 43 篇 / 全部 43 篇')
+  await click('nextPage')
+  assert.equal(cards().length,3)
+  assert.equal($('nextPage').disabled,true)
+  await click('nextPage')
+  assert.equal($('pageNumber').textContent,'第 3 / 3 页')
+  w.scrollY = 320
+  await click(cards()[2])
+  assert.equal($('nextRead').disabled,true)
+  await click('nextRead')
+  assert.equal(last('read').id,'43')
+  w.scrollY = 0
+  await click('back')
+  assert.equal(w.scrollY,320)
+  await click('prevPage')
+  assert.equal(w.scrollY,0)
+  await click('nextPage')
+  await click(cards()[0])
+  await click('prevRead')
+  assert.equal(last('read').id,'40')
+  assert.equal($('pageNumber').textContent,'第 2 / 3 页')
+  await click('nextRead')
+  await click('back')
+  assert.equal($('pageNumber').textContent,'第 3 / 3 页')
+  await click('prevPage')
+  await set('author','one')
+  assert.equal($('pageNumber').textContent,'第 1 / 3 页')
+  await click(cards()[0])
+  assert.equal($('prevRead').disabled,true)
+  await click('back')
+  await click('nextPage')
+  await set('find','Extra')
+  assert.equal($('pageNumber').textContent,'第 1 / 3 页')
+  assert.equal($('author').options[1].text,'Shared (@one) · 42 篇')
+  await set('find','Unique')
+  assert.equal($('pager').hidden,true)
+  await click(cards()[0])
+  assert.equal($('prevRead').disabled,true)
+  assert.equal($('nextRead').disabled,true)
+  assert.equal(d.querySelector('.article-nav span').textContent,'1 / 1 篇')
+})
+
+test('filters, author counts, unknown authors, OCR, X and published dates',async t => {
+  const rows = [
+    ['X','x.com','社交帖子',['科学'],'one','Shared (@one)'],
+    ['Paper','else.example','随笔',['科学','艺术'],'paper','Shared'],
+    ['Older','x.com','随笔',[],'one','Shared (@one)'],
+    ['Second','x.com','社交帖子',['艺术'],'two','Shared (@two)'],
+    ['No byline','x.com','随笔',[],null]
+  ].map(([title,site,category,tags,key,label],id) => row(id,{
+    title, site, category, tags, author:key ? {key,label} : null,
+    kind:site === 'x.com' ? 'X · 讨论' : '文章'
+  }))
+  const {$, click, set, cards, w, tick} = await boot(t, {rows})
+  const options = () => [...$('author').options].map(o => o.text)
+  const titles = () => cards().map(b => b.firstChild.textContent)
+  await click('filterBtn')
+  await set('site','x.com')
+  assert.equal(cards().length,4)
+  assert.deepEqual(options(),['全部作者','Shared (@one) · 2 篇','Shared (@two) · 1 篇','未记录作者 · 1 篇'])
+  await set('author','two')
+  assert.deepEqual(titles(),['Second'])
+  await set('tag','科学')
+  assert.deepEqual(titles(),[])
+  assert.deepEqual(options(),['全部作者','Shared (@one) · 1 篇','Shared (@two) · 0 篇'])
+  await set('author','one')
+  await set('category','随笔')
+  assert.equal(cards().length,0)
+  await set('tag','__untagged')
+  assert.deepEqual(titles(),['Older'])
+  await set('author','__unknown_author')
+  assert.deepEqual(titles(),['No byline'])
+  await click('clearFilters')
+  assert.equal(cards().length,5)
+  await set('find','@one')
+  assert.equal(cards().length,2)
+  await set('author','one')
+  await set('site','else.example')
+  assert.equal($('author').value,'')
+  assert.equal(cards().length,0)
+  await set('find','')
+  assert.deepEqual(options(),['全部作者','Shared · 1 篇'])
+  await click('xBtn')
+  assert.match($('xStats').textContent,/4 篇主帖 · 8 条回复 · 8 张图片/)
+  await click($('authors').firstChild)
+  assert.equal(cards().length,2)
+  await click('articleBtn')
+  assert.deepEqual(titles(),['Paper'])
+  rows.splice(0,rows.length,...[null,'2023-01-01','2026-01-01'].map((published,id) =>
+    row(id,{published,image_text:id === 1 ? '识别到的独特句子' : ''})))
+  w.dispatchEvent(new w.Event('focus'))
+  await tick()
+  await click('allBtn')
+  await set('find','独特句子')
+  assert.deepEqual(titles(),['Article 1'])
+  await set('find','')
+  await set('sort','published')
+  assert.deepEqual(titles(),['Article 2','Article 1','Article 0'])
+  await set('sort','oldest')
+  assert.deepEqual(titles(),['Article 1','Article 2','Article 0'])
+})
+
+test('reading language, fallback, original toolbar, copy with replies and error recovery',async t => {
+  const rows = [row('one',{title:'Original English', chinese_title:'中文标题'}),row('two'),row('image',{posts:1})]
+  const sources = {one:'https://example.org/post', two:'https://example.net/thread'}
+  let fail = false
+  const app = await boot(t,{rows,handlers:{
+    read:args => ({html:'',translated:args.id === 'one' && args.preferChinese,source_url:sources[args.id]}),
+    open_link(){if (fail) throw Error('failed')},
+    copy_article(){if (fail) throw Error('failed'); return [2,1]}
+  }})
+  const {w, $, click, set, cards, last} = app
+  assert.equal(cards()[0].firstChild.textContent,'Original English')
+  assert.equal($('copyArticle'),null)
+  await click(cards()[0])
+  assert.equal(last('read').preferChinese,false)
+  assert.equal(last('open_link'),undefined)
+  await click('openOriginal')
+  assert.equal(last('open_link').url,sources.one)
+  await click('readerSettings')
+  await click('languageBtn')
+  assert.equal($('readingLanguage').value,'system')
+  await set('readingLanguage','zh-Hans')
+  await click('saveLanguage')
+  await click($('aboutPanel').querySelector('.close'))
+  assert.equal(last('read').preferChinese,true)
+  await click('copyArticle')
+  assert.equal(last('copy_article').id,'one')
+  assert.equal(last('copy_article').replies,false)
+  assert.equal(last('copy_article').preferChinese,true)
+  assert.match($('status').textContent,/2 张图片.*1 处缺图/)
+  await click('copyReplies')
+  await click('copyArticle')
+  assert.equal(last('copy_article').replies,true)
+  await click('nextRead')
+  await click('copyArticle')
+  assert.equal(last('copy_article').preferChinese,false)
+  assert.equal(last('copy_article').replies,false)
+  fail = true
+  await click('copyArticle')
+  assert.match($('status').textContent,/复制失败/)
+  assert.equal($('copyArticle').disabled,false)
+  assert.equal($('back').disabled,false)
+  await click('openOriginal')
+  assert.equal(last('open_link').url,sources.two)
+  assert.match($('status').textContent,/无法打开原文/)
+  await click('nextRead')
+  assert.equal($('openOriginal'),null)
+  assert.equal($('copyReplies').disabled,true)
+  await click('back')
+  await set('find','Original English')
+  assert.equal(cards()[0].firstChild.textContent,'中文标题')
+  const b = await boot(t,{rows,storage:{...w.localStorage}})
+  assert.equal(b.cards()[0].firstChild.textContent,'中文标题')
+  await b.click('aboutBtn')
+  await b.click('languageBtn')
+  await b.set('readingLanguage','original')
+  await b.click('saveLanguage')
+  await b.set('find','中文标题')
+  assert.equal(b.cards()[0].firstChild.textContent,'Original English')
+  const c = await boot(t,{rows,language:'zh-CN'})
+  assert.equal(c.cards()[0].firstChild.textContent,'中文标题')
+})
+
+test('timezone applies to cards and reader, including DST, persistence and invalid values',async t => {
+  const dates = [saved,'2025-02-04T02:22:11.123Z','2025-07-04T09:10:12+02:00','2025-02-04T02:22:11','2025-02-30T02:22:11Z','2025-02-04']
+  const html = dates.map(date => '<time data-archive-time datetime="'+date+'">'+date+'</time>').join('')
+  const a = await boot(t,{handlers:{read:() => ({html})}})
+  await a.click('aboutBtn')
+  await a.click('zoneBtn')
+  assert.equal(a.$('timeZone').value,'')
+  await a.set('timeZone','Asia/Shanghai')
+  await a.click('saveZone')
+  assert.match(a.cards()[0].title,/归档于 2025-02-04 10:33:44 UTC\+08:00/)
+  await a.click(a.$('aboutPanel').querySelector('.close'))
+  await a.click(a.cards()[0])
+  const doc = await a.frame()
+  const times = doc.querySelectorAll('time')
+  assert.equal(times[1].textContent,'2025-02-04 10:22:11 UTC+08:00')
+  assert.equal(times[1].dateTime,dates[1])
+  assert.equal(times[1].title,'原始时间：'+dates[1])
+  for (const i of [3,4,5]) assert.equal(times[i].textContent,dates[i])
+  await a.click('readerSettings')
+  await a.click('zoneBtn')
+  assert.equal(a.$('timeZone').value,'Asia/Shanghai')
+  await a.set('timeZone','America/New_York')
+  await a.click('saveZone')
+  assert.equal(times[0].textContent,'2025-02-03 21:33:44 UTC-05:00')
+  assert.equal(times[2].textContent,'2025-07-04 03:10:12 UTC-04:00')
+  const b = await boot(t,{storage:{...a.w.localStorage}})
+  assert.match(b.cards()[0].title,/2025-02-03 21:33:44 UTC-05:00/)
+  await b.click('aboutBtn')
+  await b.click('zoneBtn')
+  assert.equal(b.$('timeZone').value,'America/New_York')
+  await b.set('timeZone','UTC')
+  await b.click('saveZone')
+  assert.match(b.cards()[0].title,/2025-02-04 02:33:44 UTC\+00:00/)
+  const c = await boot(t,{storage:{'starfolio.displayTimeZone':'bad/zone'}})
+  await c.click('aboutBtn')
+  await c.click('zoneBtn')
+  assert.equal(c.$('timeZone').value,'')
+})
+
+test('queue stays local, retries blocked jobs and keeps invalid input',async t => {
+  const url = 'https://x.com/example/status/123'
+  const pending = {id:'job', url, state:'pending'}
+  let jobs = [], fail = false
+  const {$, click, set, calls} = await boot(t,{handlers:{
+    archive_queue:() => jobs,
+    enqueue_url(args) {
+      if (fail) throw Error('无效')
+      assert.equal(args.url,url)
+      jobs = [pending]
+      return pending
+    },
+    retry_archive(args) {assert.equal(args.id,'job'); jobs = [pending]}
+  }})
+  await click('addBtn')
+  await set('url',url)
+  await click('save')
+  assert.ok($('queuePanel'))
+  assert.match($('status').textContent,/等待 Agent/)
+  assert.match($('queueItems').textContent,/待处理/)
+  jobs = [{...pending,state:'blocked',reason:'需要正常登录'}]
+  await click('refreshQueue')
+  assert.match($('queueItems').textContent,/需要正常登录/)
+  await click($('queueItems').querySelector('button'))
+  assert.match($('queueItems').textContent,/待处理/)
+  fail = true
+  await click('addBtn')
+  await set('url',url)
+  await click('save')
+  assert.equal($('url').value,url)
+  assert.match($('captureError').textContent,/无效/)
+  assert.ok(!calls.some(x => ['save','import_file','read','open_link'].includes(x.cmd)))
+})
+
+test('updates require opt-in and explicit install, handle failure and allow retry', async t => {
+  const key = 'starfolio.autoUpdate'
+  let fail
+  const a = await boot(t,{handlers:{
+    check_update:() => '1.1.0',
+    install_update:() => new Promise((resolve,reject) => {fail = reject})
+  }})
+  assert.deepEqual(a.calls.map(c => c.cmd).sort(),['app_info','archive_queue','catalog'])
+  await a.click('aboutBtn')
+  assert.equal(a.$('appVersion').textContent,'版本 1.0.0')
+  await a.click('githubBtn')
+  assert.equal(a.last('open_link').url,'https://github.com/StarDreamTech/StarFolio')
+  await a.click('checkUpdate')
+  assert.match(a.$('updateState').textContent,/1\.1\.0/)
+  assert.equal(a.last('install_update'),undefined)
+  await a.click('installUpdate')
+  assert.equal(a.$('checkUpdate').disabled,true)
+  assert.equal(a.last('install_update').version,'1.1.0')
+  fail(Error('模拟签名不匹配'))
+  await a.tick()
+  assert.match(a.$('updateState').textContent,/签名不匹配/)
+  assert.equal(a.$('installUpdate'),null)
+  await a.click('autoUpdate')
+  assert.equal(a.w.localStorage.getItem(key),'on')
+  const start = (info, check_update) => boot(t,{storage:{...a.w.localStorage}, info, handlers:{check_update}})
+  const b = await start({},() => '1.1.0')
+  assert.ok(b.$('aboutPanel').open && b.$('installUpdate'))
+  await b.click('autoUpdate')
+  assert.equal(b.w.localStorage.getItem(key),'off')
+  const brew = await start({homebrew:true},() => '1.1.0')
+  assert.equal(brew.$('aboutPanel'),null)
+  assert.equal(brew.$('versionHint').textContent,'有新版本')
+  await brew.click('aboutBtn')
+  assert.match(brew.$('appVersion').textContent,/Homebrew/)
+  assert.match(brew.$('updateState').textContent,/Homebrew/)
+  assert.ok(brew.$('installUpdate'))
+  const latest = await start({homebrew:true},() => null)
+  assert.equal(latest.$('versionHint').textContent,'v1.0.0')
+  await latest.click('aboutBtn')
+  assert.match(latest.$('updateState').textContent,/已是最新/)
+  const offline = await start({},() => {throw Error('模拟断网')})
+  assert.equal(offline.$('aboutPanel'),null)
+  await offline.click('aboutBtn')
+  assert.match(offline.$('updateState').textContent,/模拟断网/)
+  const unsupported = await start({update_supported:false},() => '1.1.0')
+  assert.ok(!unsupported.calls.some(c => c.cmd === 'check_update'))
+  await unsupported.click('aboutBtn')
+  assert.equal(unsupported.$('checkUpdate'),null)
+})
+
+test('profile backup, folder migration, and updating while a backup is running',async t => {
+  let finish
+  const a = await boot(t,{info:{homebrew:true,ego:true},handlers:{
+    backup_profile:() => new Promise(resolve => {finish = resolve}),
+    check_update:() => '1.1.0',
+    import_directory:() => '@one · 已导入'
+  }})
+  await a.click('addBtn')
+  await a.click('newX')
+  await a.set('handle','https://x.com/one')
+  await a.set('batchSize','10')
+  await a.click('runBackup')
+  assert.equal(a.last('backup_profile').handle,'one')
+  assert.equal(a.last('backup_profile').limit,10)
+  await a.click(a.$('profilePanel').querySelector('.close'))
+  await a.click('aboutBtn')
+  await a.click('checkUpdate')
+  await a.click('installUpdate')
+  assert.match(a.$('updateState').textContent,/等待博主备份/)
+  assert.equal(a.last('install_update'),undefined)
+  finish('完成')
+  await a.tick()
+  await a.click(a.$('aboutPanel').querySelector('.close'))
+  await a.click('importBtn')
+  await a.click('pickFolder')
+  assert.match(a.$('status').textContent,/已导入/)
+  assert.equal(a.$('xBtn').getAttribute('aria-pressed'),'true')
+})

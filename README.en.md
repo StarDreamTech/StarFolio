@@ -19,7 +19,9 @@ Includes the `folio` CLI. This release is ad-hoc signed and has not been notariz
 
 ## Features
 
-- Tauri 2 + Rust. Desktop targets: macOS, Windows, and Linux. Platform projects can also be generated for iOS and Android.
+Use the thumbnail strip or arrow keys to navigate a gallery. Click a preview to expand it and click again for original size. Press Esc to return. The toolbar follows the filtered list of articles. Arrows are disabled at each boundary.
+
+- React 19 + Tauri 2 + Rust. Desktop targets: macOS, Windows, and Linux. Platform projects can also be generated for iOS and Android.
 - For forum threads, capture publicly exposed posts where available: post number and ID, user ID, profile URL, timestamp, reply number, and visible body.
 - Generic HTML article and detectable-comment extraction; removes scripts, forms, hidden content, ads, and common promotional regions.
 - Deduplicates images by content hash, checks file formats, and saves them to the private archive. The original page remains a reference.
@@ -42,7 +44,7 @@ npm run tauri -- dev
 npm run tauri -- build
 ```
 
-The first Rust build downloads crates. See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux packages.
+Tauri runs `npm run build` to bundle `ui/app.jsx` into `dist/` before startup or packaging. Run `npm run test:ui` to test the bundled UI. The first Rust build downloads crates. See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux packages.
 
 ## Privacy and limitations
 

@@ -1,0 +1,211 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { aiLabel, invoke, isX, pageSize } from './common'
+import { Icon } from './controls'
+
+const sections = {all:'全部归档', x:'X 博主备份', article:'文章与讨论', queue:'归档队列'}
+const authorKey = s => s.author?.key || '__unknown_author'
+const labels = {category:'分类', site:'域名', author:'作者', tag:'标签'}
+export function newView(section = 'all', filter = {}) {
+  return {section, find:'', category:'', site:'', author:'', tag:'',
+    sort:section === 'x' ? 'published' : 'saved', page:1, ...filter}
+}
+
+export function filtered(catalog, view) {
+  const {section, find, category, site, tag, author, sort} = view
+  const query = find.trim().toLocaleLowerCase()
+  const candidates = catalog.filter(s => {
+    if ((section === 'x' && !isX(s)) || (section === 'article' && isX(s))) return false
+    if ((category && category !== s.category) || (site && site !== s.site)) return false
+    const tags = s.tags || []
+    if (tag && (tag === '__untagged' ? tags.length : !tags.includes(tag))) return false
+    return !query || [s.title, s.chinese_title, s.author?.label, s.site, s.category, s.image_text, ...tags]
+      .join(' ').toLocaleLowerCase().includes(query)
+  })
+  const authors = new Map()
+  for (const s of candidates) {
+    const key = authorKey(s)
+    if (!authors.has(key)) authors.set(key, {key, label:s.author?.label || '未记录作者', count:0})
+    authors.get(key).count++
+  }
+  if (author && !authors.has(author)) {
+    const s = catalog.find(s => authorKey(s) === author)
+    if (s) authors.set(author, {key:author, label:s.author?.label || '未记录作者', count:0})
+  }
+  const options = [...authors.values()].sort((a,b) =>
+    Number(a.key === '__unknown_author') - Number(b.key === '__unknown_author') ||
+    b.count - a.count || a.label.localeCompare(b.label,'zh-CN'))
+  const rows = author ? candidates.filter(s => authorKey(s) === author) : candidates
+  if (sort === 'published' || sort === 'oldest') rows.sort((a,b) => {
+    const left = Date.parse(a.published), right = Date.parse(b.published)
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return Number(isNaN(left)) - Number(isNaN(right))
+    return (left - right) * (sort === 'oldest' ? 1 : -1)
+  })
+  if (sort === 'replies') rows.sort((a,b) => b.posts - a.posts)
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize))
+  return {rows, options, pages, page:Math.min(view.page, pages)}
+}
+
+const portraits = new Map()
+function Portrait({entry}) {
+  const name = entry.avatar_file
+  const [src, setSrc] = useState(null)
+  useEffect(() => {
+    if (!name) return
+    if (!portraits.has(name)) {
+      if (portraits.size >= 80) portraits.delete(portraits.keys().next().value)
+      portraits.set(name, invoke('avatar_image', {name}).catch(() => null))
+    }
+    let stopped = false
+    portraits.get(name).then(data => {if (!stopped) setSrc(data)})
+    return () => {stopped = true}
+  }, [name])
+  return <span className={'portrait' + (isX(entry) ? ' social' : '')}>
+    {src ? <img alt="" src={src} onError={() => setSrc(null)}/> :
+      <Icon name={isX(entry) ? 'x' : entry.kind === '本机图片' ? 'image' : 'post'}/>}
+  </span>
+}
+
+function Card({entry:s, displayTime, chinese, byDate, read}) {
+  const date = byDate
+    ? (Number.isFinite(Date.parse(s.published)) ? '发布于 ' + displayTime(s.published).slice(0,16) : '发布时间未记录')
+    : '归档于 ' + displayTime(s.saved)?.slice(0,16)
+  const tags = (s.tags || []).map(x => '#' + x)
+  const title = [s.site, s.author?.label, '归档于 ' + displayTime(s.saved), s.posts+' 条', s.images+' 张图片',
+    aiLabel(s.ai_state), s.category, ...tags].filter(Boolean).join(' · ')
+  return <button className="card" title={title} onClick={() => read(s.id)}>
+    <strong>{(chinese && s.chinese_title) || s.title}</strong>
+    <span className="by">{[s.author?.label, s.site, date, ...tags.slice(0,2)].filter(Boolean).join('  ·  ')}</span>
+    <Portrait key={s.avatar_file} entry={s}/>
+    <span className="stats">
+      {!!(s.missing_images || s.missing_posts) && <em>部分缺失</em>}
+      {!!s.images && <><Icon name="image"/>{s.images}</>}
+      {s.posts > 1 && <><Icon name="message"/>{s.posts-1}</>}
+    </span>
+    <Icon name="next"/>
+  </button>
+}
+
+function groups(rows, key) {
+  const map = new Map()
+  for (const s of rows) {
+    const value = key === 'author' ? s.author?.key : s.category
+    if (!value) continue
+    if (!map.has(value)) map.set(value, {value, s, n:0})
+    map.get(value).n++
+  }
+  return [...map.values()].sort((a,b) => b.n - a.n)
+}
+
+function Sidebar({catalog, view, change, pending, version, settings}) {
+  const x = catalog.filter(isX)
+  const {section} = view
+  const authors = groups(x, 'author')
+  function group({s, value, n}, author) {
+    const key = author ? 'author' : 'category'
+    const label = author ? s.author.label : value
+    return <button key={value} title={label} aria-pressed={view[key] === value}
+      onClick={() => change(author ? 'x' : 'all', {[key]:value})}>
+      {author ? <Portrait key={s.avatar_file} entry={s}/> : <Icon name="folder"/>}
+      <b>{label}</b><span>{n}</span>
+    </button>
+  }
+  return <aside>
+    <div className="brand"><img src="logo.png" alt=""/>星藏 <small>StarFolio</small></div>
+    <nav aria-label="书架" id="sections">
+      {Object.keys(sections).map((key, i) =>
+        <button key={key} id={key + 'Btn'} aria-pressed={section === key} onClick={() => change(key)}>
+          <Icon name={['shelf','x','post','queue'][i]}/>{key === 'x' ? '博主备份' : sections[key]}
+          <span id={['total','xCount','articles','pending'][i]}>{[catalog.length, x.length, catalog.length-x.length, pending][i]}</span>
+        </button>)}
+    </nav>
+    <div className="subnav">
+      {!!authors.length && <h3>{section === 'x' ? '全部博主' : '常读博主'}</h3>}
+      <div id="authors">{authors.slice(0, section === 'x' ? Infinity : 5).map(a => group(a,true))}</div>
+      <h3>分类</h3><div id="categories">{groups(catalog,'category').map(c => group(c,false))}</div>
+    </div>
+    <footer>
+      <button id="aboutBtn" title="设置 (⌘,)" onClick={settings}><Icon name="gear"/>设置<span id="versionHint">{version}</span></button>
+      <small className="local">仅存本机</small>
+    </footer>
+  </aside>
+}
+
+export function Shelf({hidden, catalog, view, setView, result, read, displayTime, chinese, change,
+                       search, panel, version, pending, children}) {
+  const {rows, options, page, pages} = result
+  const {section, sort} = view
+  const [filters, setFilters] = useState(false)
+  const title = useRef(null)
+  const facets = Object.keys(labels)
+  const selected = facets.filter(k => view[k]).length
+  useEffect(() => {setFilters(!!selected && matchMedia('(max-width:690px)').matches)}, [section])
+  const values = useMemo(() => {
+    const values = {}
+    for (const k of ['category','site','tag']) {
+      values[k] = [...new Set(catalog.flatMap(x => k === 'tag' ? (x.tags || []) : [x[k]]).filter(Boolean))].sort((a,b) => a.localeCompare(b))
+    }
+    return values
+  }, [catalog])
+  const start = (page-1)*pageSize, end = Math.min(start+pageSize, rows.length)
+  const count = new Set(rows.map(authorKey)).size
+  function update(changes) {setView({...view, page:1, ...changes})}
+  function turn(next) {
+    if (next < 1 || next > pages) return
+    update({page:next})
+    title.current.focus({preventScroll:true})
+    window.scrollTo(0,0)
+  }
+  return <main id="library" hidden={hidden}>
+    <Sidebar {...{catalog, view, change, version, pending}} settings={() => panel('settings')}/>
+    <div className="content">
+      <div className="topbar">
+        <label className="search"><Icon name="search"/>
+          <input ref={search} type="search" id="find" placeholder="搜索标题、博主、标签…" aria-label="搜索归档"
+            value={view.find} disabled={section === 'queue'} onChange={e => update({find:e.target.value})}/>
+          <kbd>⌘ K</kbd>
+        </label>
+        <button className="quiet" id="importBtn" onClick={() => panel('imports')}><Icon name="import"/>导入</button>
+        <button id="addBtn" onClick={() => panel('new')}><Icon name="plus"/>新建归档</button>
+      </div>
+      {section === 'queue' ? children : <section id="shelf">
+        <div className="heading">
+          <h1 id="shelfTitle" tabIndex={-1} ref={title}>{sections[section]}</h1>
+          <select id="sort" aria-label="排序" value={sort} onChange={e => update({sort:e.target.value})}>
+            <option value="saved">最近归档</option><option value="published">最新发布</option>
+            <option value="oldest">最早发布</option><option value="replies">回复最多</option>
+          </select>
+          <button className="quiet" id="filterBtn" aria-expanded={filters} aria-controls="filters" onClick={() => setFilters(!filters)}>
+            <Icon name="filter"/>筛选{selected > 0 && ' · ' + selected}
+          </button>
+        </div>
+        <div className="filters" id="filters" hidden={!filters}>
+          {facets.map(key => <select key={key} id={key} aria-label={labels[key]} value={view[key]}
+            onChange={e => update({[key]:e.target.value, ...(key === 'site' ? {author:''} : {})})}>
+            <option value="">全部{labels[key]}</option>
+            {key === 'tag' && <option value="__untagged">暂无 AI 标签</option>}
+            {key === 'author'
+              ? options.map(a => <option key={a.key} value={a.key}>{a.label} · {a.count} 篇</option>)
+              : values[key].map(v => <option key={v} value={v}>{v}</option>)}
+          </select>)}
+          <button className="quiet" id="clearFilters" onClick={() => update(newView(section,{sort}))}>清除筛选</button>
+        </div>
+        {section === 'x' && <div id="xPanel">
+          <div><b id="xTitle">{count === 1 ? rows[0].author?.label || '未署名' : count + ' 位博主'}</b>
+            <p id="xStats">{rows.length} 篇主帖 · {rows.reduce((a,s) => a+Math.max(0,s.posts-1),0).toLocaleString()} 条回复 · {rows.reduce((a,s) => a+s.images,0)} 张图片</p>
+          </div>
+          <button id="backupBtn" onClick={() => panel('profile')}>备份博主</button>
+        </div>}
+        <small id="count" aria-live="polite">{rows.length ? '显示第 '+(start+1)+'–'+end+' 篇 · ' : ''}匹配 {rows.length} 篇 / 全部 {catalog.length} 篇</small>
+        <div id="items">
+          {rows.slice(start,end).map(s => <Card key={s.id} entry={s} byDate={['published','oldest'].includes(sort)} {...{displayTime,chinese,read}}/>)}
+          {!rows.length && (catalog.length ? '没有符合这些条件的归档。' : '书架还空着。粘贴第一篇文章的链接开始。')}
+        </div>
+        <nav id="pager" aria-label="书架分页" hidden={pages === 1}>
+          <button className="quiet" id="prevPage" aria-controls="items" disabled={page <= 1} onClick={() => turn(page-1)}>上一页</button>
+          <span id="pageNumber" aria-live="polite">第 {page} / {pages} 页</span>
+          <button className="quiet" id="nextPage" aria-controls="items" disabled={page >= pages} onClick={() => turn(page+1)}>下一页</button>
+        </nav>
+      </section>}
+    </div>
+  </main>
+}

@@ -1,0 +1,158 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { invoke, initialZone, dateDisplay, pageSize, preference } from './common'
+import { filtered, newView, Shelf } from './shelf'
+import { Reader } from './reader'
+import { Settings, useUpdates } from './settings'
+import { Capture, Queue, Profile, Imports } from './imports'
+
+function prefersChinese(language) {
+  return language === 'zh-Hans' || (language === 'system' && /^zh(?:-|$)/i.test(navigator.language))
+}
+
+function App() {
+  const [catalog, setCatalog] = useState([])
+  const [path, setPath] = useState('')
+  const [jobs, setJobs] = useState([])
+  const [note, setNote] = useState('')
+  const [view, setView] = useState(newView)
+  const [article, setArticle] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [panel, show] = useState(null)
+  const [backup, setBackup] = useState(null)
+  const [zone, setZone] = useState(initialZone)
+  const [language, setLanguage] = useState(() => {
+    const saved = preference('readingLanguage')
+    return ['zh-Hans','original'].includes(saved) ? saved : 'system'
+  })
+  const [message, setMessage] = useState('')
+  const updates = useUpdates(show)
+  const search = useRef(null)
+  const scroll = useRef(0)
+  const generation = useRef(0)
+  const refreshId = useRef(0)
+  const timer = useRef(null)
+  const activePanel = useRef(null)
+  useLayoutEffect(() => {activePanel.current = panel}, [panel])
+  const status = useCallback((text, persist = false) => {
+    clearTimeout(timer.current)
+    setMessage(text)
+    if (!persist) timer.current = setTimeout(() => setMessage(''), 5500)
+  }, [])
+  const refresh = useCallback(async () => {
+    const token = ++refreshId.current
+    await Promise.all([
+      invoke('catalog').then(([location, rows]) => {
+        if (token !== refreshId.current) return
+        setPath(location)
+        setCatalog(rows)
+      }).catch(e => status('无法打开书架：'+e, true)),
+      invoke('archive_queue').then(items => {
+        if (token !== refreshId.current) return
+        setJobs(items)
+        setNote('')
+      }).catch(e => setNote('无法读取队列：'+e))
+    ])
+  }, [status])
+  const displayTime = useMemo(() => dateDisplay(zone), [zone])
+  const result = useMemo(() => filtered(catalog, view), [catalog, view])
+  const chinese = prefersChinese(language)
+  function change(section, filter) {
+    setView(newView(section, filter))
+    window.scrollTo(0,0)
+  }
+  async function read(id, preferChinese = chinese) {
+    const serial = ++generation.current
+    setBusy(true)
+    try {
+      const data = await invoke('read', {id, preferChinese})
+      if (generation.current !== serial) return
+      if (!article) scroll.current = window.scrollY
+      setArticle({...data, serial, id})
+    } catch(e) {if (generation.current === serial) status(String(e), true)}
+    finally {if (generation.current === serial) setBusy(false)}
+  }
+  function back() {
+    generation.current++
+    setBusy(false)
+    setArticle(null)
+  }
+  // Restore position only when leaving the reader. A filter change, page turn
+  // or background catalog refresh must never restore an old scroll position.
+  useLayoutEffect(() => {
+    if (!article) window.scrollTo(0, scroll.current)
+  }, [article])
+  useLayoutEffect(() => {
+    if (!article || view.section === 'queue') return
+    const i = result.rows.findIndex(s => s.id === article.id)
+    const page = 1 + Math.floor(i/pageSize)
+    if (i >= 0 && page !== result.page) {
+      scroll.current = 0
+      setView(prev => ({...prev, page}))
+    }
+  }, [article, result, view.section])
+  function save(key, value) {
+    if (key === 'displayTimeZone') setZone(value)
+    else {
+      setLanguage(value)
+      if (article) read(article.id, prefersChinese(value))
+    }
+    try {localStorage.setItem('starfolio.' + key, value)}
+    catch {status('已应用偏好，但本机无法保存设置。')}
+  }
+  useEffect(() => {refresh()}, [refresh])
+  useEffect(() => {
+    function focus() {if (!article) refresh()}
+    function shortcuts(e) {
+      if (document.querySelector('dialog[open]') || !(e.metaKey || e.ctrlKey)) return
+      if (e.key === ',') {e.preventDefault(); show('settings')}
+      if (e.key.toLowerCase() === 'k' && !article) {
+        e.preventDefault()
+        if (view.section === 'queue') change('all')
+        requestAnimationFrame(() => search.current.focus())
+      }
+    }
+    window.addEventListener('focus', focus)
+    document.addEventListener('keydown', shortcuts)
+    return () => {
+      window.removeEventListener('focus', focus)
+      document.removeEventListener('keydown', shortcuts)
+    }
+  }, [refresh, article, view.section])
+
+  async function start(handle, limit) {
+    setBackup({handle, limit})
+    try {
+      const message = await invoke('backup_profile', {handle, limit})
+      await refresh()
+      if (activePanel.current === 'profile') {
+        show(null)
+        change('x', {find:'@'+handle})
+      }
+      status(message)
+    } catch(e) {
+      await refresh()
+      if (activePanel.current !== 'profile') status(String(e))
+      else throw e
+    } finally {setBackup(null)}
+  }
+
+  const close = () => show(null)
+  const actions = {close, refresh, show, status, change, read, info:updates.info}
+  return <>
+    <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search}}
+      pending={jobs.filter(j => ['pending','blocked'].includes(j.state)).length} panel={show} version={updates.hint}>
+      <Queue {...{jobs, note, refresh, read, status}}/>
+    </Shelf>
+    {article && <Reader key={article.id} rows={result.rows} settings={() => show('settings')}
+      {...{article, catalog, read, back, refresh, displayTime, busy, status}}/>}
+    {panel === 'settings' && <Settings {...{updates, backup, path, language, zone, save, status, close}}/>}
+    {panel === 'new' && <Capture {...actions}/>}
+    {panel === 'imports' && <Imports {...actions}/>}
+    {panel === 'profile' && <Profile {...actions} {...{backup, start}}
+      initial={view.author ? result.rows[0]?.author?.label.match(/@\w+/)?.[0] || '' : ''}/>}
+    <div role="status" aria-live="polite" id="status">{message}</div>
+  </>
+}
+
+createRoot(document.getElementById('root')).render(<App/>)
