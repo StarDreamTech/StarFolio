@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aiLabel, invoke, isX, pageSize } from './common'
 import { Icon } from './controls'
+import { FolderNav, unfiled } from './folders'
 
 const sections = {all:'全部归档', x:'X 博主备份', article:'文章与讨论', queue:'归档队列'}
 const authorKey = s => s.author?.key || '__unknown_author'
 const labels = {category:'分类', site:'域名', author:'作者', tag:'标签'}
 export function newView(section = 'all', filter = {}) {
-  return {section, find:'', category:'', site:'', author:'', tag:'',
+  return {section, find:'', category:'', site:'', author:'', tag:'', folder:'',
     sort:section === 'x' ? 'published' : 'saved', page:1, ...filter}
 }
 
@@ -15,6 +16,7 @@ export function filtered(catalog, view) {
   const query = find.trim().toLocaleLowerCase()
   const candidates = catalog.filter(s => {
     if ((section === 'x' && !isX(s)) || (section === 'article' && isX(s))) return false
+    if (view.folder && (s.folder || unfiled) !== view.folder) return false
     if ((category && category !== s.category) || (site && site !== s.site)) return false
     const tags = s.tags || []
     if (tag && (tag === '__untagged' ? tags.length : !tags.includes(tag))) return false
@@ -65,24 +67,31 @@ function Portrait({entry}) {
   </span>
 }
 
-function Card({entry:s, displayTime, chinese, byDate, read}) {
+function Card({entry:s, displayTime, chinese, byDate, read, folderName, editFolder}) {
   const date = byDate
     ? (Number.isFinite(Date.parse(s.published)) ? '发布于 ' + displayTime(s.published).slice(0,16) : '发布时间未记录')
     : '归档于 ' + displayTime(s.saved)?.slice(0,16)
   const tags = (s.tags || []).map(x => '#' + x)
   const title = [s.site, s.author?.label, '归档于 ' + displayTime(s.saved), s.posts+' 条', s.images+' 张图片',
     aiLabel(s.ai_state), s.category, ...tags].filter(Boolean).join(' · ')
-  return <button className="card" title={title} onClick={() => read(s.id)}>
+  const missing = [s.missing_images ? s.missing_hint || '缺 '+s.missing_images+' 张图' : '',
+    s.missing_posts ? '缺 '+s.missing_posts+' 条内容' : ''].filter(Boolean).join(' · ')
+  return <div className="card-row">
+    <button className="card" title={title} onClick={() => read(s.id)}>
     <strong>{(chinese && s.chinese_title) || s.title}</strong>
-    <span className="by">{[s.author?.label, s.site, date, ...tags.slice(0,2)].filter(Boolean).join('  ·  ')}</span>
+    <span className="by">{folderName && <span className="folder-label">{folderName} · </span>}
+      {[s.author?.label, s.site, date, ...tags.slice(0,2)].filter(Boolean).join('  ·  ')}</span>
     <Portrait key={s.avatar_file} entry={s}/>
     <span className="stats">
-      {!!(s.missing_images || s.missing_posts) && <em>部分缺失</em>}
+      {missing && <em>{missing}</em>}
       {!!s.images && <><Icon name="image"/>{s.images}</>}
       {s.posts > 1 && <><Icon name="message"/>{s.posts-1}</>}
     </span>
-    <Icon name="next"/>
-  </button>
+    </button>
+    <button className={'file-action quiet' + (folderName ? ' filed' : '')}
+      aria-label={'移至文件夹 · '+s.title} title={folderName ? '当前文件夹 · '+folderName : '移至文件夹'}
+      onClick={() => editFolder({mode:'assign',article:s})}><Icon name="folder"/></button>
+  </div>
 }
 
 function groups(rows, key) {
@@ -96,7 +105,7 @@ function groups(rows, key) {
   return [...map.values()].sort((a,b) => b.n - a.n)
 }
 
-function Sidebar({catalog, view, change, pending, version, settings}) {
+function Sidebar({catalog, view, change, pending, version, settings, folderList, editFolder}) {
   const x = catalog.filter(isX)
   const {section} = view
   const authors = groups(x, 'author')
@@ -105,7 +114,7 @@ function Sidebar({catalog, view, change, pending, version, settings}) {
     const label = author ? s.author.label : value
     return <button key={value} title={label} aria-pressed={view[key] === value}
       onClick={() => change(author ? 'x' : 'all', {[key]:value})}>
-      {author ? <Portrait key={s.avatar_file} entry={s}/> : <Icon name="folder"/>}
+      {author ? <Portrait key={s.avatar_file} entry={s}/> : <Icon name="tag"/>}
       <b>{label}</b><span>{n}</span>
     </button>
   }
@@ -119,6 +128,7 @@ function Sidebar({catalog, view, change, pending, version, settings}) {
         </button>)}
     </nav>
     <div className="subnav">
+      <FolderNav options={folderList} selected={view.folder} select={folder => change('all',{folder})} edit={editFolder}/>
       {!!authors.length && <h3>{section === 'x' ? '全部博主' : '常读博主'}</h3>}
       <div id="authors">{authors.slice(0, section === 'x' ? Infinity : 5).map(a => group(a,true))}</div>
       <h3>分类</h3><div id="categories">{groups(catalog,'category').map(c => group(c,false))}</div>
@@ -131,13 +141,14 @@ function Sidebar({catalog, view, change, pending, version, settings}) {
 }
 
 export function Shelf({hidden, catalog, view, setView, result, read, displayTime, chinese, change,
-                       search, panel, version, pending, children}) {
+                       search, panel, version, pending, children, folders, folderList, editFolder}) {
   const {rows, options, page, pages} = result
   const {section, sort} = view
   const [filters, setFilters] = useState(false)
   const title = useRef(null)
   const facets = Object.keys(labels)
-  const selected = facets.filter(k => view[k]).length
+  const selected = facets.filter(k => view[k]).length + Number(!!view.folder)
+  const currentFolder = folderList.find(f => f.id === view.folder)
   useEffect(() => {setFilters(!!selected && matchMedia('(max-width:690px)').matches)}, [section])
   const values = useMemo(() => {
     const values = {}
@@ -156,7 +167,7 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
     window.scrollTo(0,0)
   }
   return <main id="library" hidden={hidden}>
-    <Sidebar {...{catalog, view, change, version, pending}} settings={() => panel('settings')}/>
+    <Sidebar {...{catalog, view, change, version, pending, folderList, editFolder}} settings={() => panel('settings')}/>
     <div className="content">
       <div className="topbar">
         <label className="search"><Icon name="search"/>
@@ -169,7 +180,8 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
       </div>
       {section === 'queue' ? children : <section id="shelf">
         <div className="heading">
-          <h1 id="shelfTitle" tabIndex={-1} ref={title}>{sections[section]}</h1>
+          <h1 id="shelfTitle" tabIndex={-1} ref={title} title={currentFolder?.name}>
+            {currentFolder && section === 'all' ? currentFolder.name : sections[section]}</h1>
           <select id="sort" aria-label="排序" value={sort} onChange={e => update({sort:e.target.value})}>
             <option value="saved">最近归档</option><option value="published">最新发布</option>
             <option value="oldest">最早发布</option><option value="replies">回复最多</option>
@@ -179,6 +191,12 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
           </button>
         </div>
         <div className="filters" id="filters" hidden={!filters}>
+          <select id="folderFilter" aria-label="文件夹" value={view.folder}
+            onChange={e => update({folder:e.target.value})}>
+            <option value="">全部文件夹</option>
+            {folderList.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+          <button className="quiet" onClick={() => editFolder({mode:'manage'})}>管理文件夹</button>
           {facets.map(key => <select key={key} id={key} aria-label={labels[key]} value={view[key]}
             onChange={e => update({[key]:e.target.value, ...(key === 'site' ? {author:''} : {})})}>
             <option value="">全部{labels[key]}</option>
@@ -189,6 +207,8 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
           </select>)}
           <button className="quiet" id="clearFilters" onClick={() => update(newView(section,{sort}))}>清除筛选</button>
         </div>
+        {currentFolder && section !== 'all' && <button className="quiet folder-chip" onClick={() => update({folder:''})}
+          title="取消文件夹筛选"><Icon name="folder"/>{currentFolder.name}<Icon name="close"/></button>}
         {section === 'x' && <div id="xPanel">
           <div><b id="xTitle">{count === 1 ? rows[0].author?.label || '未署名' : count + ' 位博主'}</b>
             <p id="xStats">{rows.length} 篇主帖 · {rows.reduce((a,s) => a+Math.max(0,s.posts-1),0).toLocaleString()} 条回复 · {rows.reduce((a,s) => a+s.images,0)} 张图片</p>
@@ -197,7 +217,8 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
         </div>}
         <small id="count" aria-live="polite">{rows.length ? '显示第 '+(start+1)+'–'+end+' 篇 · ' : ''}匹配 {rows.length} 篇 / 全部 {catalog.length} 篇</small>
         <div id="items">
-          {rows.slice(start,end).map(s => <Card key={s.id} entry={s} byDate={['published','oldest'].includes(sort)} {...{displayTime,chinese,read}}/>)}
+          {rows.slice(start,end).map(s => <Card key={s.id} entry={s} byDate={['published','oldest'].includes(sort)}
+            folderName={folders.names[s.folder]} {...{displayTime,chinese,read,editFolder}}/>)}
           {!rows.length && (catalog.length ? '没有符合这些条件的归档。' : '书架还空着。粘贴第一篇文章的链接开始。')}
         </div>
         <nav id="pager" aria-label="书架分页" hidden={pages === 1}>

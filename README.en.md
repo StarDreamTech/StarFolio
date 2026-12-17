@@ -17,6 +17,12 @@ Includes the `folio` CLI. This release is ad-hoc signed and has not been notariz
 
 **X 博主备份** groups posts by author. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
 
+## Folders
+
+Create a folder with the plus button in the sidebar. Use the folder button on an article row or in the reader to move an article, create a folder, or return it to Unfiled. Each article can belong to one folder. Categories and tags are independent.
+
+Browse folders in the sidebar or combine the folder filter with author, category, site and tag. Manage folders from the sidebar or filters. Removing a folder keeps all its articles in Unfiled. Include `folders.json` when backing up your local library.
+
 ## Features
 
 Use the thumbnail strip or arrow keys to navigate a gallery. Click a preview to expand it and click again for original size. Press Esc to return. The toolbar follows the filtered list of articles. Arrows are disabled at each boundary.

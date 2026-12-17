@@ -150,7 +150,7 @@ function ArticleNav({rows, id, read, busy}) {
   </nav>
 }
 
-export function Reader({article, catalog, rows, read, back, refresh, displayTime, settings, busy, status}) {
+export function Reader({article, catalog, rows, read, back, refresh, displayTime, settings, busy, status, folders, editFolder}) {
   const {id, source_url} = article
   const entry = catalog.find(s => s.id === id)
   const [copying, setCopying] = useState(false)
@@ -202,6 +202,10 @@ export function Reader({article, catalog, rows, read, back, refresh, displayTime
         <label><input type="checkbox" id="copyReplies" checked={replies} disabled={!(entry?.posts > 1) || copying}
           onChange={e => setReplies(e.target.checked)}/>含评论</label>
       </div>
+      <button className="quiet" id="readerFolder" disabled={!entry || busy}
+        title={folders.names[entry?.folder] || '移至文件夹'} onClick={() => editFolder({mode:'assign',article:entry})}>
+        <Icon name="folder"/><span>{folders.names[entry?.folder] || '文件夹'}</span>
+      </button>
       <button className="quiet" id="categoryBtn" onClick={() => setPanel('category')}>更改分类</button>
       <button className="quiet" id="auditBtn" onClick={() => setPanel('audit')}>AI 复核</button>
       <button className="quiet" id="edit" onClick={() => setPanel('style')}>站点阅读样式</button>

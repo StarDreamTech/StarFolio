@@ -13,6 +13,8 @@ mod app;
 mod clipboard;
 mod discussion;
 mod extract;
+#[cfg(any(feature = "app", test))]
+mod folders;
 mod local_media;
 mod network;
 #[cfg(any(feature = "app", test))]
@@ -112,6 +114,8 @@ pub struct Summary {
     pub images: usize,
     pub missing_images: usize,
     pub missing_posts: usize,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub missing_hint: String,
     #[serde(default)]
     pub ai_state: String,
     #[serde(default)]
@@ -484,6 +488,7 @@ fn make(
         ai_state: audit.state.clone(),
         posts: entries.len(),
         missing_posts: missing.len() + unknown_missing,
+        missing_hint: String::new(),
         images: fs::read_dir(&imgs.dir)?.count(),
         missing_images: imgs.assets.iter().filter(|a| a.error.is_some()).count(),
     };
@@ -536,6 +541,33 @@ pub fn set_category(root: &Path, id: &str, name: &str) -> Result<()> {
     ensure!(dir.join("summary.json").is_file(), "不存在的归档");
     atomic(&dir.join("category.txt"), name.as_bytes())
 }
+// Inspect only affected snapshots. Never rewrite a saved reading page for a shelf hint.
+fn missing_hint(c: &Capture) -> String {
+    let count = c.summary.missing_images;
+    if count == 0 || !c.summary.kind.starts_with("X ·") {
+        return String::new();
+    }
+    let missing: Vec<_> = c.assets.iter().filter(|a| a.error.is_some()).collect();
+    if missing.len() != count {
+        return String::new();
+    }
+    if missing.iter().all(|asset| {
+        Url::parse(&asset.url).is_ok_and(|url| {
+            url.host_str() == Some("pbs.twimg.com")
+                && url.path().starts_with("/amplify_video_thumb/")
+        })
+    }) {
+        return format!("缺 {count} 张视频封面");
+    }
+    let marker = r#"<span class="missing">[图片未保存："#;
+    if c.entries.first().is_some_and(|e| !e.html.contains(marker))
+        && c.entries.iter().skip(1).any(|e| e.html.contains(marker))
+    {
+        return format!("回复缺 {count} 张图");
+    }
+    String::new()
+}
+
 pub fn list(root: &Path) -> Result<Vec<Summary>> {
     let mut r = Vec::new();
     let dirs = match fs::read_dir(root.join("snapshots")) {
@@ -549,8 +581,15 @@ pub fn list(root: &Path) -> Result<Vec<Summary>> {
             let dir = d.path();
             let mut s: Summary = serde_json::from_slice(&fs::read(dir.join("summary.json"))?)?;
             // Resolve old authors, portraits and publication times without rewriting snapshots.
-            if s.author.is_none() || s.published.is_none() || s.avatar_file.is_none() {
+            if s.author.is_none()
+                || s.published.is_none()
+                || s.avatar_file.is_none()
+                || s.missing_images > 0
+            {
                 if let Ok(c) = snapshot(root, &s.id) {
+                    if s.missing_images > 0 {
+                        s.missing_hint = missing_hint(&c);
+                    }
                     if s.author.is_none() {
                         s.author = shelf_author(&s.site, &s.kind, &c.entries);
                     }

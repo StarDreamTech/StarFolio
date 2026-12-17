@@ -19,6 +19,18 @@ async fn catalog(h: AppHandle) -> Result<(String, Vec<Summary>), String> {
         .map_err(msg)
 }
 #[tauri::command]
+fn folders(h: AppHandle) -> Result<folders::Folders, String> {
+    folders::load(&root(&h).map_err(msg)?).map_err(msg)
+}
+#[tauri::command]
+async fn edit_folders(h: AppHandle, change: folders::Edit) -> Result<folders::Folders, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || folders::edit(&r, change))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+#[tauri::command]
 fn enqueue_url(h: AppHandle, url: String) -> Result<queue::Job, String> {
     queue::enqueue(&root(&h).map_err(msg)?, &url).map_err(msg)
 }
@@ -238,6 +250,8 @@ pub fn run() {
             updates::install_update,
             catalog,
             categorize,
+            folders,
+            edit_folders,
             copy_article,
             review_again,
             enqueue_url,

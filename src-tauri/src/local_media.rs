@@ -108,6 +108,7 @@ pub fn import_local_image(root: &Path, path: &Path, meta: LocalImage) -> Result<
         images: 1,
         missing_images: 0,
         missing_posts: 0,
+        missing_hint: String::new(),
         ai_state: "pending".into(),
         category: "图片".into(),
         author: None,

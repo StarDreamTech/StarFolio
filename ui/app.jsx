@@ -5,13 +5,19 @@ import { filtered, newView, Shelf } from './shelf'
 import { Reader } from './reader'
 import { Settings, useUpdates } from './settings'
 import { Capture, Queue, Profile, Imports } from './imports'
+import { emptyFolders, folderOptions, FolderPanel, unfiled } from './folders'
 
 function prefersChinese(language) {
   return language === 'zh-Hans' || (language === 'system' && /^zh(?:-|$)/i.test(navigator.language))
 }
 
 function App() {
-  const [catalog, setCatalog] = useState([])
+  const [entries, setCatalog] = useState([])
+  const [folders, setFolders] = useState(emptyFolders)
+  const [folderPanel, editFolder] = useState(null)
+  const catalog = useMemo(() => entries.map(s => ({...s, folder:folders.articles[s.id]})), [entries,folders])
+  const folderList = useMemo(() => folderOptions(folders,catalog), [folders,catalog])
+  const folderVersion = useRef(0)
   const [path, setPath] = useState('')
   const [jobs, setJobs] = useState([])
   const [note, setNote] = useState('')
@@ -41,7 +47,13 @@ function App() {
   }, [])
   const refresh = useCallback(async () => {
     const token = ++refreshId.current
+    const serial = folderVersion.current
     await Promise.all([
+      invoke('folders').then(data => {
+        if (token !== refreshId.current || serial !== folderVersion.current) return
+        setFolders(data)
+        setView(v => v.folder && v.folder !== unfiled && !data.names[v.folder] ? {...v,folder:'', page:1} : v)
+      }).catch(e => status('无法读取文件夹：'+e,true)),
       invoke('catalog').then(([location, rows]) => {
         if (token !== refreshId.current) return
         setPath(location)
@@ -57,6 +69,18 @@ function App() {
   const displayTime = useMemo(() => dateDisplay(zone), [zone])
   const result = useMemo(() => filtered(catalog, view), [catalog, view])
   const chinese = prefersChinese(language)
+  async function applyFolder(change) {
+    const data = await invoke('edit_folders', {change})
+    folderVersion.current++
+    setFolders(data)
+    if (change.type === 'remove') {
+      setView(v => v.folder === change.id ? {...v, folder:'', page:1} : v)
+      status('已删除文件夹，原有文章已保留。')
+    } else if (change.article) {
+      const name = data.names[data.articles[change.article]]
+      status(name ? '已移至「'+name+'」' : '已移出文件夹。')
+    } else status(change.type === 'create' ? '已创建文件夹。' : '已重命名文件夹。')
+  }
   function change(section, filter) {
     setView(newView(section, filter))
     window.scrollTo(0,0)
@@ -140,12 +164,14 @@ function App() {
   const close = () => show(null)
   const actions = {close, refresh, show, status, change, read, info:updates.info}
   return <>
-    <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search}}
+    <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search, folders, folderList, editFolder}}
       pending={jobs.filter(j => ['pending','blocked'].includes(j.state)).length} panel={show} version={updates.hint}>
       <Queue {...{jobs, note, refresh, read, status}}/>
     </Shelf>
     {article && <Reader key={article.id} rows={result.rows} settings={() => show('settings')}
-      {...{article, catalog, read, back, refresh, displayTime, busy, status}}/>}
+      {...{article, catalog, read, back, refresh, displayTime, busy, status, folders, editFolder}}/>}
+    {folderPanel && <FolderPanel initial={folderPanel} folders={folders} options={folderList}
+      apply={applyFolder} close={() => editFolder(null)}/>}
     {panel === 'settings' && <Settings {...{updates, backup, path, language, zone, save, status, close}}/>}
     {panel === 'new' && <Capture {...actions}/>}
     {panel === 'imports' && <Imports {...actions}/>}

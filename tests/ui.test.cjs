@@ -42,6 +42,7 @@ async function boot(t, {rows = [row(1)], info = {}, storage = {}, language = 'en
     switch (cmd) {
       case 'app_info': return {version:'1.0.0', update_supported:true, ...info}
       case 'catalog': return ['/synthetic',rows.slice()]
+      case 'folders': return {names:{}, articles:{}}
       case 'archive_queue': return []
       case 'read': return {html:'', css:'', site_css:''}
       case 'copy_article': return [2,1]
@@ -79,7 +80,7 @@ async function boot(t, {rows = [row(1)], info = {}, storage = {}, language = 'en
     await tick()
     return doc
   }
-  return {w, d, $, all, calls, last, tick, click, set, frame, cards:() => all('#items button')}
+  return {w, d, $, all, calls, last, tick, click, set, frame, cards:() => all('#items .card')}
 }
 
 test('ten photos, independent groups, boundary clicks, keyboard, expand, original size and dismiss', async t => {
@@ -393,7 +394,7 @@ test('updates require opt-in and explicit install, handle failure and allow retr
     check_update:() => '1.1.0',
     install_update:() => new Promise((resolve,reject) => {fail = reject})
   }})
-  assert.deepEqual(a.calls.map(c => c.cmd).sort(),['app_info','archive_queue','catalog'])
+  assert.deepEqual(a.calls.map(c => c.cmd).sort(),['app_info','archive_queue','catalog','folders'])
   await a.click('aboutBtn')
   assert.equal(a.$('appVersion').textContent,'版本 1.0.0')
   await a.click('githubBtn')
@@ -463,4 +464,94 @@ test('profile backup, folder migration, and updating while a backup is running',
   await a.click('pickFolder')
   assert.match(a.$('status').textContent,/已导入/)
   assert.equal(a.$('xBtn').getAttribute('aria-pressed'),'true')
+})
+
+test('folder assignment, reader, removal and persistent organization independent of category',async t => {
+  let state={names:{},articles:{}}
+  const rows = [row(1,{category:'随笔',missing_images:1,missing_hint:'回复缺 1 张图'}), row(2,{kind:'X · 帖子'})]
+  const handlers = {
+    folders:()=>structuredClone(state),
+    edit_folders:({change:c})=>{
+      if (c.type==='create') {
+        if(Object.values(state.names).includes(c.name))throw Error('已有同名文件夹')
+        state.names.a=c.name
+        if(c.article)state.articles[c.article]='a'
+      } else if(c.type==='remove')state={names:{},articles:{}}
+      else if(c.type==='rename')state.names[c.id]=c.name
+      else if(c.id)state.articles[c.article]=c.id
+      else delete state.articles[c.article]
+      return structuredClone(state)
+    }
+  }
+  const {click,set,all,$,cards,last} = await boot(t,{rows,handlers})
+  assert.equal(all('.stats em')[0].textContent,'回复缺 1 张图')
+  await click(all('.file-action')[0])
+  assert.equal($('reader'),null)
+  await click('newFolder')
+  await set('folderName','  稍后读  ')
+  await click('saveFolder')
+  assert.equal(last('edit_folders').change.article,'1')
+  assert.equal(state.names.a,'稍后读')
+  assert.equal(all('.folder-label').length,1)
+  await click(all('#folderNav > button')[1])
+  assert.equal(cards().length,1)
+  await click(cards()[0])
+  assert.equal($('readerFolder').textContent,'稍后读')
+  await click('readerFolder')
+  await set('destination','')
+  await click('saveFolder')
+  assert.equal($('nextRead').disabled,true)
+  assert.equal($('prevRead').disabled,true)
+  await click('back')
+  assert.equal(cards().length,0)
+  await click(all('#folderNav > button')[0])
+  assert.equal(cards().length,2)
+  await click(all('.file-action')[1])
+  await set('destination','a')
+  await click('saveFolder')
+  assert.equal(cards().length,1)
+  const b=await boot(t,{rows,handlers})
+  await b.click('xBtn')
+  await b.click('filterBtn')
+  await b.set('folderFilter','__unfiled')
+  assert.equal(b.cards().length,0)
+  await b.set('folderFilter','a')
+  assert.equal(b.cards().length,1)
+  await b.set('find','zzz')
+  assert.equal(b.cards().length,0)
+  await b.click('clearFilters')
+  assert.equal(b.$('folderFilter').value,'')
+  await b.click(b.all('[aria-label="新建文件夹"]')[0])
+  await b.set('folderName','稍后读')
+  await b.click('saveFolder')
+  assert.match(b.all('[role="alert"]')[0].textContent,/同名/)
+  await b.click(b.all('#folderPanel .close')[0])
+  await b.click(b.all('#folderNav > button')[1])
+  await b.click(b.all('[aria-label="管理文件夹"]')[0])
+  await b.click(b.all('.folder-line button')[0])
+  await b.set('folderName','新名称')
+  await b.click('saveFolder')
+  assert.equal(b.$('shelfTitle').textContent,'新名称')
+  await b.click(b.all('[aria-label="管理文件夹"]')[0])
+  await b.click(b.all('.folder-line .danger')[0])
+  await b.click('saveFolder')
+  assert.equal(b.cards().length,2)
+  assert.equal(b.$('folderFilter').value,'')
+  assert.equal(b.$('category').options[1].textContent,'随笔')
+  assert.equal(b.all('.folder-label').length,0)
+})
+
+test('unfiled pagination clamps when last item on final page moves',async t=>{
+  const rows=Array.from({length:21},(_,i)=>row(i+1))
+  const handlers={folders:()=>({names:{a:'笔记'},articles:{}}),
+    edit_folders:()=>({names:{a:'笔记'},articles:{21:'a'}})}
+  const {click,set,cards,$,all}=await boot(t,{rows,handlers})
+  await click(all('#folderNav > button')[0])
+  await click('nextPage')
+  assert.equal(cards().length,1)
+  await click(all('.file-action')[0])
+  await set('destination','a')
+  await click('saveFolder')
+  assert.equal(cards().length,20)
+  assert.ok($('pager').hidden && $('prevPage').disabled && $('nextPage').disabled)
 })

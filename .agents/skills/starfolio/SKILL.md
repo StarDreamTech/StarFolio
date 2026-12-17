@@ -11,3 +11,5 @@ description: 维护星藏 StarFolio 的本地书架、X 归档迁移、桌面版
 - 书签按媒体路径合并多次渲染的图片并按原帖 photo 序号排序。验证归档哈希仅覆盖已记录的资源，检查漏图时应对照原页媒体序号和本地清单。 [2026-12-16 | Codex | GPT-6]
 - 前端入口 ui/app.jsx，React 19 + esbuild。npm run build 生成 dist/，Tauri dev 和 build 启动前会运行该命令。npm run test:ui 使用 jsdom 加载构建结果及模拟 IPC，npm test 还验证导出书签和 Rust。 [2026-12-16 | Codex | GPT-6]
 - macOS WKWebView 实测：禁脚本的正文 iframe 内按钮可悬停但点击无效，React Portal 挂入该文档也会复现。保留 iframe 的 sandbox 和 CSP。ui/reader.jsx 在正文中测量插图占位，ui/gallery.jsx 在应用文档渲染控件，ui/app.css 控制组图样式。发布前在打包的 .app 内逐项实测缩略图、预览与放大、首尾禁用、方向键、Esc 和书架翻页。 [2026-12-16 | Codex | GPT-6]
+- 文件夹为独立于分类、标签的单选归属，保存在书架根目录的 `folders.json`，由 `src-tauri/src/folders.rs` 加文件锁并原子写入。删除只清理归属，未分配的条目按“未分文件夹”筛选。备份书架时连同该文件一起保留。 [2026-12-17 | Codex | GPT-6]
+- 列表缺失提示从现有清单中区分 X 视频封面和回复配图。修复旧快照时先在副本核对图片位置、来源和原文哈希，补齐后同步校验 manifest.json、summary.json 和 index.html。`folio verify` 验证已保存资源，仍需查看书架缺失计数。 [2026-12-17 | Codex | GPT-6]
