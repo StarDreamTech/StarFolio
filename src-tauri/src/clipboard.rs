@@ -1,7 +1,17 @@
-//! Native rich + plain representations in a single clipboard item. No read access.
+//! Native copy and explicit one-shot queue paste. Never expose the raw clipboard to the webview.
 use crate::copy::Clip;
 use anyhow::Result;
 use tauri::WebviewWindow;
+
+#[cfg(desktop)]
+pub(crate) fn enqueue(root: &std::path::Path) -> Result<crate::queue::Job> {
+    let text = arboard::Clipboard::new()
+        .and_then(|mut board| board.get_text())
+        .map_err(|_| {
+            anyhow::anyhow!("无法读取剪贴板文字，请复制链接后重试，或在「新建归档」手动填写。")
+        })?;
+    crate::queue::enqueue(root, crate::queue::shared_link(&text)?)
+}
 
 #[cfg(desktop)]
 pub(crate) fn write(_: &WebviewWindow, clip: Clip) -> Result<()> {

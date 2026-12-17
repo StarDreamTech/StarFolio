@@ -30,16 +30,21 @@ export function Queue({jobs, note, refresh, read, status}) {
   </section>
 }
 
-export function Capture({show, change, refresh, status, close}) {
+export function Capture({show, change, refresh, status, close, info, enqueue, queuing}) {
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [link, setLink] = useState('')
+  const paste = info.desktop !== false && !link.trim()
+  const busy = saving || queuing
   async function submit(event) {
     event.preventDefault()
+    if (busy) return
     const form = new FormData(event.currentTarget)
-    setBusy(true)
+    setError('')
     try {
       const url = form.get('url')
       if (event.nativeEvent.submitter?.id === 'saveLink') {
+        setSaving(true)
         const entry = await invoke('save_link', {url, title:form.get('title')})
         await refresh()
         close()
@@ -47,24 +52,23 @@ export function Capture({show, change, refresh, status, close}) {
         status('已收藏到本机 · '+entry.title)
         return
       }
-      const job = await invoke('enqueue_url', {url})
-      close()
-      change('queue')
-      await refresh()
-      status(job.state === 'done' ? '这条链接已归档。' : job.state === 'blocked' ? '已在队列中，等确认后可重新排队。' : '已记录链接，等待 Agent 处理。')
+      await enqueue(paste ? undefined : url)
     } catch(e) {setError(String(e))}
-    finally {setBusy(false)}
+    finally {setSaving(false)}
   }
   return <Panel id="newPanel" title="新建归档" close={close} busy={busy}>
     <form id="capture" onSubmit={submit}>
       <label htmlFor="url">作品或文章链接</label>
-      <input id="url" name="url" type="url" placeholder="https://…" required autoComplete="off"/>
+      <input id="url" name="url" type="url" placeholder={paste ? '留空可直接从剪贴板入队' : 'https://…'}
+        required={!paste} autoComplete="off" value={link} onChange={e => {setLink(e.target.value); setError('')}}/>
       <label htmlFor="linkTitle">收藏标题（可选）</label>
       <input id="linkTitle" name="title" placeholder="给这条链接起个名字" maxLength={300}/>
-      <p>直接收藏链接，自动识别 X、抖音、知乎和 B 站。仅保存链接和标题。需要抓取原文时，可交给本机 Agent 处理。</p>
+      <p>加入队列后由本机 Agent 处理。收藏链接只保存网址和标题。</p>
       <div className="row">
-        <button id="saveLink" type="submit" disabled={busy}>收藏链接</button>
-        <button className="quiet" id="save" type="submit" disabled={busy}>加入归档队列</button>
+        <button id="save" type="submit" disabled={busy}>
+          {queuing ? '正在入队…' : paste ? '粘贴链接并加入归档队列' : '加入归档队列'}
+        </button>
+        <button className="quiet" id="saveLink" type="submit" disabled={busy || !link.trim()}>收藏链接</button>
         <button type="button" className="quiet" id="newX" disabled={busy} onClick={() => show('profile')}>备份 X 博主</button>
       </div>
       <p id="captureError" role="alert">{error}</p>

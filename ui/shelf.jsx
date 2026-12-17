@@ -164,7 +164,7 @@ function Sidebar({catalog, view, change, pending, version, settings, folderList,
 }
 
 export function Shelf({hidden, catalog, view, setView, result, read, displayTime, chinese, change,
-                       search, panel, version, pending, children, folders, folderList, editFolder}) {
+                       search, panel, version, pending, children, folders, folderList, editFolder, paste, queuing}) {
   const {rows, options, page, pages} = result
   const {section, sort} = view
   const platform = platforms[section]
@@ -210,7 +210,10 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
           <kbd>⌘ K</kbd>
         </label>
         <button className="quiet" id="importBtn" onClick={() => panel('imports')}><Icon name="import"/>导入</button>
-        <button id="addBtn" onClick={() => panel('new')}><Icon name="plus"/>新建归档</button>
+        <button id="addBtn" className={paste ? 'quiet' : ''} disabled={queuing} onClick={() => panel('new')}><Icon name="plus"/>新建归档</button>
+        {paste && <button id="pasteQueue" disabled={queuing} onClick={paste} title="粘贴链接并加入归档队列" aria-label="粘贴链接并加入归档队列">
+          <Icon name="paste"/>{queuing ? '正在入队…' : <>粘贴<span>链接并加入归档队列</span><b>入队</b></>}
+        </button>}
       </div>
       {section === 'queue' ? children : <section id="shelf">
         <div className="heading">

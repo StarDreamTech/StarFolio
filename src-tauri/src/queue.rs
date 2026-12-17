@@ -20,6 +20,39 @@ pub struct Job {
     pub snapshot_id: Option<String>,
 }
 
+/// Extract one link from a copied URL or a platform share message. Never persist the caption.
+#[cfg(any(test, all(feature = "app", desktop)))]
+pub(crate) fn shared_link(text: &str) -> Result<&str> {
+    ensure!(text.len() <= 64 * 1024, "剪贴板文字太长，请单独复制链接。");
+    let lower = text.to_ascii_lowercase();
+    let mut found = None;
+    for (i, _) in lower.match_indices("http") {
+        if !lower[i..].starts_with("https://") && !lower[i..].starts_with("http://") {
+            continue;
+        }
+        if i > 0
+            && text[..i].ends_with(|c: char| {
+                c.is_ascii_alphanumeric() || matches!(c, '=' | '/' | '?' | '&' | '_' | '-')
+            })
+        {
+            continue;
+        }
+        ensure!(found.is_none(), "剪贴板里有多个链接，请单独复制一个链接。");
+        let candidate = text[i..]
+            .split(|c: char| c.is_whitespace() || "，。！？、；【】《》“”「」（）<>\"".contains(c))
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['.', ',', '\'', '!', ';']);
+        let candidate = if candidate.ends_with(')') && !candidate.contains('(') {
+            &candidate[..candidate.len() - 1]
+        } else {
+            candidate
+        };
+        found = Some(candidate);
+    }
+    found.context("剪贴板里没有链接。请先复制一条 HTTP(S) 链接。")
+}
+
 fn source(raw: &str) -> Result<(String, String)> {
     ensure!(
         raw.len() <= 4096 && !raw.chars().any(char::is_control),
@@ -174,6 +207,43 @@ pub fn retry(root: &Path, id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_keeps_only_one_public_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        for text in [
+            "",
+            "分享文字",
+            "file:///tmp/photo",
+            "https://one.org https://two.org",
+            "http://127.0.0.1/",
+        ] {
+            assert!(shared_link(text)
+                .and_then(|s| enqueue(tmp.path(), s))
+                .is_err());
+        }
+        assert!(list_jobs(tmp.path()).unwrap().is_empty());
+        assert_eq!(
+            shared_link("3.21 复制打开抖音，看看作品 https://v.douyin.com/abc/ 12/01").unwrap(),
+            "https://v.douyin.com/abc/"
+        );
+        assert_eq!(
+            shared_link("链接：https://b23.tv/abc。").unwrap(),
+            "https://b23.tv/abc"
+        );
+        assert_eq!(
+            shared_link("https://example.org/a_(b)?url=https://example.net").unwrap(),
+            "https://example.org/a_(b)?url=https://example.net"
+        );
+        let text = " \nHTTPS://x.com/example/status/123?a=abc&s=20 \n";
+        let job = enqueue(tmp.path(), shared_link(text).unwrap()).unwrap();
+        assert_eq!(job.url, "https://x.com/example/status/123");
+        assert_eq!(
+            enqueue(tmp.path(), shared_link(text).unwrap()).unwrap().id,
+            job.id
+        );
+        assert_eq!(list_jobs(tmp.path()).unwrap().len(), 1);
+    }
 
     #[test]
     fn queue_is_local_deduplicated_and_validates_the_result() {

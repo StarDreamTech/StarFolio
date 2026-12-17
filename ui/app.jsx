@@ -25,6 +25,7 @@ function App() {
   const [article, setArticle] = useState(null)
   const [busy, setBusy] = useState(false)
   const [panel, show] = useState(null)
+  const [queuing, setQueuing] = useState(false)
   const [backup, setBackup] = useState(null)
   const [zone, setZone] = useState(initialZone)
   const [language, setLanguage] = useState(() => {
@@ -162,9 +163,22 @@ function App() {
   }
 
   const close = () => show(null)
-  const actions = {close, refresh, show, status, change, read, info:updates.info}
+  async function enqueue(url) {
+    if (queuing) return
+    setQueuing(true)
+    try {
+      const job = url == null ? await invoke('enqueue_clipboard') : await invoke('enqueue_url', {url})
+      if (panel === 'new') close()
+      change('queue')
+      await refresh()
+      status(job.state === 'done' ? '这条链接已归档。' : job.state === 'blocked' ? '已在队列中，等确认后可重新排队。' :
+        jobs.some(j => j.id === job.id) ? '这条链接已在归档队列中。' : '已加入归档队列，等待 Agent 处理。')
+    } finally {setQueuing(false)}
+  }
+  const actions = {close, refresh, show, status, change, read, info:updates.info, enqueue, queuing}
   return <>
     <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search, folders, folderList, editFolder}}
+      paste={updates.info.desktop !== false && (() => enqueue().catch(e => status(String(e))))} queuing={queuing}
       pending={jobs.filter(j => ['pending','blocked'].includes(j.state)).length} panel={show} version={updates.hint}>
       <Queue {...{jobs, note, refresh, read, status}}/>
     </Shelf>

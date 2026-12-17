@@ -35,6 +35,22 @@ fn enqueue_url(h: AppHandle, url: String) -> Result<queue::Job, String> {
     queue::enqueue(&root(&h).map_err(msg)?, &url).map_err(msg)
 }
 #[tauri::command]
+async fn enqueue_clipboard(h: AppHandle) -> Result<queue::Job, String> {
+    #[cfg(desktop)]
+    {
+        let r = root(&h).map_err(msg)?;
+        tauri::async_runtime::spawn_blocking(move || clipboard::enqueue(&r))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(msg)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = h;
+        Err("请在「新建归档」中粘贴链接。".into())
+    }
+}
+#[tauri::command]
 async fn archive_queue(h: AppHandle) -> Result<Vec<queue::Job>, String> {
     let r = root(&h).map_err(msg)?;
     tauri::async_runtime::spawn_blocking(move || queue::list_jobs(&r))
@@ -266,6 +282,7 @@ pub fn run() {
             copy_article,
             review_again,
             enqueue_url,
+            enqueue_clipboard,
             archive_queue,
             retry_archive,
             read,

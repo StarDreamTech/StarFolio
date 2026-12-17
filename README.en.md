@@ -109,7 +109,7 @@ Import legacy X v3 JSON from the shelf. A translated main post is rejected; tran
 
 Open an archive and choose **复制图文** (Copy text and pictures), then paste into an editor. By default this copies the title, main text and its saved pictures in order. Check **含评论** to include replies, their authors and pictures. No scrolling or network access is needed. Missing images are marked. Plain-text fields receive text with image descriptions; some rich-text editors may also strip images.
 
-Only an explicit copy writes to the system clipboard. StarFolio never reads it; OS clipboard history or cross-device sync may retain a copy. A single copy is limited to 64 MiB, with a lower system clipboard limit on Android. Oversized copies show an error rather than silently dropping images.
+Only an explicit copy writes to the system clipboard. On desktop, **粘贴链接并加入归档队列** reads clipboard text once and queues a single public link. The app does not monitor the clipboard. OS clipboard history or cross-device sync may retain a copy. A single copy is limited to 64 MiB, with a lower system clipboard limit on Android. Oversized copies show an error rather than silently dropping images.
 
 ### Offline author avatars (0.2.2)
 

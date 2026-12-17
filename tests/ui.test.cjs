@@ -607,3 +607,48 @@ test('direct bookmark saves to local shelf without queueing a network capture',a
   assert.equal(a.$('zhihuBtn').getAttribute('aria-pressed'),'true')
   assert.equal(a.cards()[0].firstChild.textContent,'笔记')
 })
+
+test('one click enqueues a clipboard link, refreshes the queue and handles duplicates',async t=>{
+  const jobs=[]
+  const a=await boot(t,{handlers:{
+    archive_queue:()=>jobs.slice(),
+    enqueue_clipboard:()=>{
+      if (!jobs.length) jobs.push({id:'a',state:'pending',url:'https://example.org/article'})
+      return jobs[0]
+    }
+  }})
+  assert.ok(!a.calls.some(c=>c.cmd==='enqueue_clipboard'))
+  await a.click('pasteQueue')
+  assert.ok(!a.$('newPanel'))
+  assert.match(a.$('queueItems').textContent,/example.org/)
+  await a.click('addBtn')
+  assert.equal(a.$('save').textContent,'粘贴链接并加入归档队列')
+  await a.click('save')
+  assert.ok(!a.$('newPanel'))
+  assert.equal(a.calls.filter(c=>c.cmd==='enqueue_clipboard').length,2)
+  assert.match(a.$('status').textContent,/已在归档队列/)
+  assert.equal(a.all('#queueItems li').length,1)
+  assert.ok(!a.calls.some(c=>['enqueue_url','save_link','open_link'].includes(c.cmd)))
+})
+
+test('a failed paste leaves manual input available and never overrides typed links',async t=>{
+  const a=await boot(t,{handlers:{
+    enqueue_clipboard:()=>{throw Error('剪贴板里没有链接')},
+    enqueue_url:()=>({id:'b',state:'pending'})
+  }})
+  await a.click('pasteQueue')
+  assert.match(a.$('status').textContent,/没有链接/)
+  assert.ok(a.$('items'))
+  await a.click('addBtn')
+  await a.click('save')
+  assert.match(a.$('captureError').textContent,/没有链接/)
+  await a.set('url','https://www.zhihu.com/question/12')
+  assert.equal(a.$('save').textContent,'加入归档队列')
+  await a.click('save')
+  assert.equal(a.last('enqueue_url').url,'https://www.zhihu.com/question/12')
+  assert.equal(a.calls.filter(c=>c.cmd==='enqueue_clipboard').length,2)
+  const b=await boot(t,{info:{desktop:false}})
+  assert.ok(!b.$('pasteQueue'))
+  await b.click('addBtn')
+  assert.equal(b.$('save').textContent,'加入归档队列')
+})

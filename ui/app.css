@@ -282,7 +282,20 @@ button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969c
 .media-grid .card .stats{margin-top:auto;padding:6px 30px 0 0;min-height:25px;color:var(--text)}
 .media-grid .stats svg{margin:0;color:#d45d77}
 .media-grid .file-action{position:absolute;bottom:6px;right:7px;padding:6px}
-#capture .row{flex-wrap:wrap}
+#capture .row{display:grid;grid-template-columns:1fr 1fr}
+#capture #save{grid-column:1/-1}
+#pasteQueue{gap:0}
+#pasteQueue svg{margin-right:6px}
+#pasteQueue b{display:none;font-weight:inherit}
+@media(max-width:975px){
+  #pasteQueue span{display:none}
+  #pasteQueue b{display:inline}
+}
+@media(max-width:560px){
+  .topbar{flex-wrap:wrap}
+  .topbar:has(#pasteQueue) .search{flex-basis:100%;max-width:none}
+  .topbar #pasteQueue{flex:1}
+}
 #capture label{display:block;margin:10px 0 5px}
 @media(max-width:690px){
   .platforms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
