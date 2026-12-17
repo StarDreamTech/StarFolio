@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { invoke, initialZone, dateDisplay, pageSize, preference } from './common'
+import { invoke, initialZone, dateDisplay, pageSize, preference, platformOf } from './common'
 import { filtered, newView, Shelf } from './shelf'
 import { Reader } from './reader'
 import { Settings, useUpdates } from './settings'
@@ -15,7 +15,7 @@ function App() {
   const [entries, setCatalog] = useState([])
   const [folders, setFolders] = useState(emptyFolders)
   const [folderPanel, editFolder] = useState(null)
-  const catalog = useMemo(() => entries.map(s => ({...s, folder:folders.articles[s.id]})), [entries,folders])
+  const catalog = useMemo(() => entries.map(s => ({...s, platform:platformOf(s), folder:folders.articles[s.id]})), [entries,folders])
   const folderList = useMemo(() => folderOptions(folders,catalog), [folders,catalog])
   const folderVersion = useRef(0)
   const [path, setPath] = useState('')

@@ -31,7 +31,7 @@ fn read_image(path: &Path) -> Result<(Vec<u8>, &'static str)> {
     Ok((b, ext))
 }
 
-fn illustration(path: &str, alt: &str) -> String {
+pub(crate) fn illustration(path: &str, alt: &str) -> String {
     format!(
         "<img loading=\"lazy\" class=\"illustration\" src=\"{}\" alt=\"{}\">",
         esc(path),
@@ -114,6 +114,7 @@ pub fn import_local_image(root: &Path, path: &Path, meta: LocalImage) -> Result<
         author: None,
         tags,
         image_text,
+        media: None,
     };
     let local = format!("images/{hash}.{ext}");
     let c = Capture {
@@ -169,7 +170,7 @@ pub(crate) fn x_media_url(raw: &str) -> Result<Url> {
     Ok(u)
 }
 
-fn write_snapshot(dir: &Path, c: &Capture) -> Result<()> {
+pub(crate) fn write_snapshot(dir: &Path, c: &Capture) -> Result<()> {
     atomic(&dir.join("manifest.json"), &serde_json::to_vec_pretty(c)?)?;
     atomic(&dir.join("summary.json"), &serde_json::to_vec(&c.summary)?)?;
     atomic(&dir.join("index.html"), standalone(c).as_bytes())

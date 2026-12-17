@@ -527,6 +527,9 @@ test('folder assignment, reader, removal and persistent organization independent
   assert.match(b.all('[role="alert"]')[0].textContent,/同名/)
   await b.click(b.all('#folderPanel .close')[0])
   await b.click(b.all('#folderNav > button')[1])
+  assert.equal(b.$('xBtn').getAttribute('aria-pressed'),'true')
+  await b.click('xBtn')
+  assert.equal(b.$('folderFilter').value,'a')
   await b.click(b.all('[aria-label="管理文件夹"]')[0])
   await b.click(b.all('.folder-line button')[0])
   await b.set('folderName','新名称')
@@ -554,4 +557,53 @@ test('unfiled pagination clamps when last item on final page moves',async t=>{
   await click('saveFolder')
   assert.equal(cards().length,20)
   assert.ok($('pager').hidden && $('prevPage').disabled && $('nextPage').disabled)
+})
+
+test('media icons, folders, original order, local covers and likes',async t => {
+  const rows=[
+    row(1,{url:'https://www.douyin.com/note/1',media:{position:2,likes:100,cover:'1.webp'}}),
+    row(2,{url:'https://v.douyin.com/2',media:{position:1,likes:0,cover:'2.jpg'}}),
+    row(3,{url:'https://notdouyin.com/video/3'}),
+    row(4,{url:'https://b23.tv/4'}),row(5,{url:'https://www.bilibili.com/video/5'}),
+    row(6,{url:'https://zhuanlan.zhihu.com/p/6'}),row(7,{url:'https://twitter.com/user/status/7'})
+  ]
+  const {click,set,all,$,cards,last}=await boot(t,{rows,handlers:{
+    folders:()=>({names:{f:'主题'},articles:{1:'f',4:'f'}})
+  }})
+  await click('douyinBtn')
+  assert.equal($('douyinCount').textContent,2+'')
+  assert.equal(all('.cover img').length,2)
+  assert.equal(last('image').name,'1.webp')
+  assert.equal(cards()[0].firstChild.textContent,'Article 2')
+  await set('sort','likes')
+  assert.equal(cards()[0].firstChild.textContent,'Article 1')
+  await click(all('#folderNav > button')[1])
+  assert.equal(cards().length,1)
+  await click('bilibiliBtn')
+  assert.equal(cards().length,1)
+  await click(all('#folderNav > button')[1])
+  assert.equal(cards().length,2)
+  await click('zhihuBtn')
+  assert.equal(cards()[0].firstChild.textContent,'Article 6')
+  await click('xBtn')
+  assert.equal(cards()[0].firstChild.textContent,'Article 7')
+  await click('xBtn')
+  assert.equal(cards().length,7)
+})
+
+test('direct bookmark saves to local shelf without queueing a network capture',async t => {
+  const rows=[]
+  const a=await boot(t,{rows,handlers:{save_link:args=>{
+    const s=row(1,args)
+    rows.push(s)
+    return s
+  }}})
+  await a.click('addBtn')
+  await a.set('url','https://www.zhihu.com/question/12')
+  await a.set('linkTitle','笔记')
+  await a.click('saveLink')
+  assert.equal(a.last('save_link').title,'笔记')
+  assert.equal(a.last('enqueue_url'),undefined)
+  assert.equal(a.$('zhihuBtn').getAttribute('aria-pressed'),'true')
+  assert.equal(a.cards()[0].firstChild.textContent,'笔记')
 })

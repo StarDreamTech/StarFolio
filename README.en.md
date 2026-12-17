@@ -15,7 +15,13 @@ open -a StarFolio
 
 Includes the `folio` CLI. This release is ad-hoc signed and has not been notarized by Apple. macOS may block first launch. Back up existing data and move any manual install aside first. In Settings, check for an update and choose **更新并重启** to upgrade through Homebrew and relaunch. Opt-in startup and daily checks are off by default.
 
-**X 博主备份** groups posts by author. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+Select **X → 备份博主** to archive a public profile. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+
+## Media bookmarks
+
+Use **新建归档 → 收藏链接** to save a link and optional title locally. Click an X, Douyin, Zhihu or Bilibili icon to filter the shelf. Click again to clear it. Combine platform filters with folders and search. Douyin and Bilibili cards display available local covers and like counts.
+
+Use **导入 → 选择目录** or `folio import-media <folder>` for an offline [media.json bundle](README.md#媒体收藏). The importer checks cover hashes and keeps existing snapshots and folder assignments. It never fetches videos or modifies an online collection.
 
 ## Folders
 

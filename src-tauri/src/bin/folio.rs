@@ -12,6 +12,10 @@ fn main() -> Result<()> {
         .unwrap_or_else(default_root)?;
     use starfolio_lib::queue;
     match a.as_slice() {
+        [cmd, dir] if cmd == "import-media" => {
+            println!("{}", starfolio_lib::import_media(&root, Path::new(dir))?);
+            return Ok(());
+        }
         [cmd, dir] if cmd == "import-x-blog" => {
             let report = starfolio_lib::x_backup::import_blog(&root,Path::new(dir))?;
             println!("{}",serde_json::to_string_pretty(&report)?);

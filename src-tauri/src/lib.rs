@@ -13,9 +13,10 @@ mod app;
 mod clipboard;
 mod discussion;
 mod extract;
-#[cfg(any(feature = "app", test))]
 mod folders;
 mod local_media;
+mod media;
+pub use media::import_media;
 mod network;
 #[cfg(any(feature = "app", test))]
 #[cfg_attr(not(feature = "app"), allow(dead_code))]
@@ -126,6 +127,8 @@ pub struct Summary {
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<media::Media>,
 }
 impl Summary {
     fn display_title<'a>(&self, title: &'a str) -> std::borrow::Cow<'a, str> {
@@ -485,6 +488,7 @@ fn make(
         category: imported_category.unwrap_or_else(|| category(kind).into()),
         tags,
         image_text: String::new(),
+        media: None,
         ai_state: audit.state.clone(),
         posts: entries.len(),
         missing_posts: missing.len() + unknown_missing,
@@ -581,10 +585,11 @@ pub fn list(root: &Path) -> Result<Vec<Summary>> {
             let dir = d.path();
             let mut s: Summary = serde_json::from_slice(&fs::read(dir.join("summary.json"))?)?;
             // Resolve old authors, portraits and publication times without rewriting snapshots.
-            if s.author.is_none()
-                || s.published.is_none()
-                || s.avatar_file.is_none()
-                || s.missing_images > 0
+            if s.media.is_none()
+                && (s.author.is_none()
+                    || s.published.is_none()
+                    || s.avatar_file.is_none()
+                    || s.missing_images > 0)
             {
                 if let Ok(c) = snapshot(root, &s.id) {
                     if s.missing_images > 0 {
@@ -632,7 +637,9 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
     } else {
         format!("<a href=\"{}\">原文</a> · ", esc(&s.url))
     };
-    let count = if s.kind == local_media::LOCAL_IMAGE {
+    let count = if s.media.is_some() {
+        esc(&s.kind)
+    } else if s.kind == local_media::LOCAL_IMAGE {
         "图片收藏".into()
     } else {
         format!("{} 条正文与评论", s.posts)

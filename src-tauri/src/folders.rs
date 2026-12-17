@@ -10,6 +10,7 @@ pub(crate) struct Folders {
 }
 
 #[derive(Deserialize)]
+#[cfg(any(feature = "app", test))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Edit {
     Create {
@@ -73,7 +74,7 @@ impl Folders {
     }
 }
 
-pub(crate) fn edit(root: &Path, change: Edit) -> Result<Folders> {
+fn update(root: &Path, apply: impl FnOnce(&mut Folders) -> Result<()>) -> Result<Folders> {
     create_dir(root)?;
     let guard = fs::OpenOptions::new()
         .create(true)
@@ -81,32 +82,65 @@ pub(crate) fn edit(root: &Path, change: Edit) -> Result<Folders> {
         .open(root.join("folders.lock"))?;
     guard.lock()?;
     let mut data = load(root)?;
-    match change {
-        Edit::Create { name, article } => {
-            let name = data.name(&name, None)?;
-            let id = digest(format!("{}|{}", Utc::now().to_rfc3339(), name).as_bytes());
-            ensure!(!data.names.contains_key(&id), "请稍后再试");
-            data.names.insert(id.clone(), name);
-            if let Some(article) = article {
-                data.assign(root, article, Some(id))?
-            }
-        }
-        Edit::Rename { id, name } => {
-            ensure!(data.names.contains_key(&id), "文件夹不存在");
-            let name = data.name(&name, Some(&id))?;
-            data.names.insert(id, name);
-        }
-        Edit::Remove { id } => {
-            ensure!(data.names.remove(&id).is_some(), "文件夹不存在");
-            data.articles.retain(|_, current| *current != id);
-        }
-        Edit::Assign { article, id } => data.assign(root, article, id)?,
-    }
+    apply(&mut data)?;
     atomic(
         &root.join("folders.json"),
         &serde_json::to_vec_pretty(&data)?,
     )?;
     Ok(data)
+}
+
+pub(crate) fn file_import(root: &Path, name: &str, ids: &[String]) -> Result<()> {
+    update(root, |data| {
+        let target = match data
+            .names
+            .iter()
+            .find(|(_, v)| v.to_lowercase() == name.trim().to_lowercase())
+        {
+            Some((id, _)) => id.clone(),
+            None => {
+                let name = data.name(name, None)?;
+                let id = digest(format!("{}|{}", Utc::now().to_rfc3339(), name).as_bytes());
+                data.names.insert(id.clone(), name);
+                id
+            }
+        };
+        for article in ids {
+            if !data.articles.contains_key(article) {
+                data.assign(root, article.clone(), Some(target.clone()))?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[cfg(any(feature = "app", test))]
+pub(crate) fn edit(root: &Path, change: Edit) -> Result<Folders> {
+    update(root, |data| {
+        match change {
+            Edit::Create { name, article } => {
+                let name = data.name(&name, None)?;
+                let id = digest(format!("{}|{}", Utc::now().to_rfc3339(), name).as_bytes());
+                ensure!(!data.names.contains_key(&id), "请稍后再试");
+                data.names.insert(id.clone(), name);
+                if let Some(article) = article {
+                    data.assign(root, article, Some(id))?
+                }
+            }
+            Edit::Rename { id, name } => {
+                ensure!(data.names.contains_key(&id), "文件夹不存在");
+                let name = data.name(&name, Some(&id))?;
+                data.names.insert(id, name);
+            }
+            Edit::Remove { id } => {
+                ensure!(data.names.remove(&id).is_some(), "文件夹不存在");
+                data.articles.retain(|_, current| *current != id);
+            }
+            Edit::Assign { article, id } => data.assign(root, article, id)?,
+        }
+        Ok(())
+    })
 }
 
 #[cfg(test)]

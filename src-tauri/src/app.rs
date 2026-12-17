@@ -166,6 +166,14 @@ fn open_link(h: AppHandle, url: String) -> Result<(), String> {
     .map_err(msg)
 }
 #[tauri::command]
+async fn save_link(h: AppHandle, url: String, title: String) -> Result<Summary, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || media::save_link(&r, url, title))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+#[tauri::command]
 async fn import_directory(h: AppHandle) -> Result<Option<String>, String> {
     #[cfg(desktop)]
     {
@@ -175,12 +183,15 @@ async fn import_directory(h: AppHandle) -> Result<Option<String>, String> {
             let Some(dir) = h
                 .dialog()
                 .file()
-                .set_title("选择 X 博主目录或星藏资料集")
+                .set_title("选择媒体收藏、X 博主目录或星藏资料集")
                 .blocking_pick_folder()
             else {
                 return Ok(None);
             };
             let src = dir.into_path()?;
+            if src.join("media.json").is_file() {
+                return Ok(Some(import_media(&r, &src)?));
+            }
             if src.join("catalog.json").is_file() {
                 let before = list(&r)?.len();
                 let count = import_collection(&r, &src)?;
@@ -262,6 +273,7 @@ pub fn run() {
             image,
             avatar_image,
             open_link,
+            save_link,
             import_directory,
             import_profile,
             open_bookmark,

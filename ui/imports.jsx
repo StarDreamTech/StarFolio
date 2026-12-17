@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon, Panel } from './controls'
-import { invoke } from './common'
+import { invoke, platformOf } from './common'
 
 export function Queue({jobs, note, refresh, read, status}) {
   const [busy, setBusy] = useState(false)
@@ -35,9 +35,19 @@ export function Capture({show, change, refresh, status, close}) {
   const [busy, setBusy] = useState(false)
   async function submit(event) {
     event.preventDefault()
+    const form = new FormData(event.currentTarget)
     setBusy(true)
     try {
-      const job = await invoke('enqueue_url', {url:new FormData(event.currentTarget).get('url')})
+      const url = form.get('url')
+      if (event.nativeEvent.submitter?.id === 'saveLink') {
+        const entry = await invoke('save_link', {url, title:form.get('title')})
+        await refresh()
+        close()
+        change(platformOf(entry) || 'all')
+        status('已收藏到本机 · '+entry.title)
+        return
+      }
+      const job = await invoke('enqueue_url', {url})
       close()
       change('queue')
       await refresh()
@@ -47,12 +57,15 @@ export function Capture({show, change, refresh, status, close}) {
   }
   return <Panel id="newPanel" title="新建归档" close={close} busy={busy}>
     <form id="capture" onSubmit={submit}>
-      <label htmlFor="url">文章、X 原帖或讨论链接</label>
+      <label htmlFor="url">作品或文章链接</label>
       <input id="url" name="url" type="url" placeholder="https://…" required autoComplete="off"/>
-      <p>先将链接保存在本机。配置好 Agent 后，由它访问原文、核对并归档。</p>
+      <label htmlFor="linkTitle">收藏标题（可选）</label>
+      <input id="linkTitle" name="title" placeholder="给这条链接起个名字" maxLength={300}/>
+      <p>直接收藏链接，自动识别 X、抖音、知乎和 B 站。仅保存链接和标题。需要抓取原文时，可交给本机 Agent 处理。</p>
       <div className="row">
+        <button id="saveLink" type="submit" disabled={busy}>收藏链接</button>
+        <button className="quiet" id="save" type="submit" disabled={busy}>加入归档队列</button>
         <button type="button" className="quiet" id="newX" disabled={busy} onClick={() => show('profile')}>备份 X 博主</button>
-        <button id="save" type="submit" disabled={busy}>加入归档队列</button>
       </div>
       <p id="captureError" role="alert">{error}</p>
     </form>
@@ -102,6 +115,7 @@ async function importFile(file, source) {
   if (file.size > 16*1024*1024) throw Error('文件超过 16 MiB')
   const content = await file.text()
   const data = content.trimStart().startsWith('{') ? JSON.parse(content) : null
+  if (data?.format === 'starfolio.media.v1') throw Error('请用「选择目录」导入包含 media.json 和封面的整个目录。')
   if (data?.format === 'starfolio.x-profile.v1') {
     const r = await invoke('import_profile', {content})
     return {section:'x', message:`@${r.handle} · 新增 ${r.added} 篇，已有 ${r.skipped} 篇，缺图 ${r.missing_images} 处`}
@@ -151,8 +165,8 @@ export function Imports({close, info, refresh, status, read, change}) {
       onChange={e => {if (e.target.files[0]) run(e.target.files[0])}}/>
     <button id="pickFile" disabled={busy} onClick={() => input.current.click()}><Icon name="post"/>选择文件</button>
     {info.desktop !== false && <>
-      <h3>从旧备份迁移</h3>
-      <p>选择含 index.json 和 posts 的博主目录，或含 catalog.json 的星藏资料集。仅使用本地文件，可重复导入。</p>
+      <h3>导入媒体收藏或旧备份</h3>
+      <p>选择含 media.json 和封面的收藏目录、X 博主目录或含 catalog.json 的星藏资料集。仅使用本地文件，可重复导入。</p>
       <button className="quiet" id="pickFolder" disabled={busy} onClick={() => run()}><Icon name="folder"/>选择目录</button>
     </>}
     <p id="importState" role="status">{note}</p>
