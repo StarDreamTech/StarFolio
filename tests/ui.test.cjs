@@ -437,33 +437,94 @@ test('updates require opt-in and explicit install, handle failure and allow retr
   assert.equal(unsupported.$('checkUpdate'),null)
 })
 
-test('profile backup, folder migration, and updating while a backup is running',async t => {
-  let finish
-  const a = await boot(t,{info:{homebrew:true,ego:true},handlers:{
-    backup_profile:() => new Promise(resolve => {finish = resolve}),
+test('unified profile queue blocks updates while active, then opens archived posts',async t => {
+  let finish, jobs=[]
+  const a = await boot(t,{info:{homebrew:true,ego:true,desktop:true},handlers:{
+    archive_queue:()=>jobs.slice(),
+    enqueue_url:({url,limit})=>{
+      assert.equal(url,'https://x.com/one')
+      jobs=[{id:'one',url,profile:{handle:'one',limit},state:'profile_queued'}]
+      return jobs[0]
+    },
+    run_profile_job:({id})=>new Promise(resolve => {
+      assert.equal(id,'one')
+      finish = () => {
+        jobs=[{...jobs[0],state:'done',report:'新增 1 篇'}]
+        resolve(jobs[0])
+      }
+    }),
     check_update:() => '1.1.0',
     import_directory:() => '@one · 已导入'
   }})
   await a.click('addBtn')
-  await a.click('newX')
-  await a.set('handle','https://x.com/one')
+  assert.ok(!a.$('newX'))
+  await a.set('url','https://x.com/one')
   await a.set('batchSize','10')
-  await a.click('runBackup')
-  assert.equal(a.last('backup_profile').handle,'one')
-  assert.equal(a.last('backup_profile').limit,10)
-  await a.click(a.$('profilePanel').querySelector('.close'))
+  await a.click('save')
+  assert.equal(a.last('enqueue_url').limit,10)
+  assert.equal(a.last('run_profile_job').id,'one')
+  assert.match(a.$('queueItems').textContent,/正在备份/)
+  await a.click('refreshQueue')
+  assert.equal(a.calls.filter(c=>c.cmd==='run_profile_job').length,1)
   await a.click('aboutBtn')
   await a.click('checkUpdate')
   await a.click('installUpdate')
   assert.match(a.$('updateState').textContent,/等待博主备份/)
   assert.equal(a.last('install_update'),undefined)
-  finish('完成')
+  finish()
   await a.tick()
   await a.click(a.$('aboutPanel').querySelector('.close'))
+  assert.match(a.$('queueItems').textContent,/新增 1 篇/)
+  await a.click(a.all('.job-actions button')[0])
+  assert.equal(a.$('find').value,'@one')
+  assert.ok(!a.calls.some(c=>c.cmd==='read'))
   await a.click('importBtn')
   await a.click('pickFolder')
   assert.match(a.$('status').textContent,/已导入/)
   assert.equal(a.$('xBtn').getAttribute('aria-pressed'),'true')
+})
+
+test('one-click profiles run in order, retry on request and leave Agent work alone',async t=>{
+  let jobs=[{id:'article',url:'https://example.org/post',state:'pending'}]
+  const runs=[],finish=[]
+  const a=await boot(t,{info:{desktop:true,ego:true},handlers:{
+    archive_queue:()=>jobs.slice(),
+    enqueue_clipboard:({limit})=>{
+      const handle=jobs.length===1?'one':'two'
+      const job={id:handle,url:'https://x.com/'+handle,state:'profile_queued',profile:{handle,limit}}
+      jobs.push(job)
+      return job
+    },
+    run_profile_job:({id})=>new Promise(resolve=>{
+      runs.push(id)
+      finish.push((state,reason)=>{
+        jobs=jobs.map(j=>j.id===id?{...j,state,reason}:j)
+        resolve(jobs.find(j=>j.id===id))
+      })
+    }),
+    retry_archive:({id,limit})=>{
+      jobs=jobs.map(j=>j.id===id?{...j,state:'profile_queued',profile:{...j.profile,limit},reason:null}:j)
+    }
+  }})
+  await a.click('pasteQueue')
+  assert.equal(a.last('enqueue_clipboard').limit,40)
+  await a.click('pasteQueue')
+  assert.deepEqual(runs,['one'])
+  assert.match(a.$('queueItems').textContent,/等待备份/)
+  finish.shift()('done')
+  await a.tick()
+  assert.deepEqual(runs,['one','two'])
+  finish.shift()('blocked','无法读取主页')
+  await a.tick()
+  assert.match(a.$('queueItems').textContent,/无法读取主页/)
+  await a.set('queueLimit','5')
+  await a.click(a.all('.job-actions button').find(b=>b.textContent==='重新排队'))
+  assert.deepEqual(runs,['one','two','two'])
+  assert.equal(a.last('retry_archive').limit,5)
+  finish.shift()('done')
+  await a.tick()
+  assert.equal(jobs[0].state,'pending')
+  assert.equal(a.all('#queueItems li').length,3)
 })
 
 test('folder assignment, reader, removal and persistent organization independent of category',async t => {

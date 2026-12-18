@@ -1,4 +1,4 @@
-//! Local handoff from the link form to one external Agent. Enqueue never visits the URL.
+//! One local queue. The external Agent consumes pending links and the desktop runs profile jobs.
 use crate::*;
 use std::io::Read;
 
@@ -6,8 +6,15 @@ use std::io::Read;
 #[serde(rename_all = "snake_case")]
 pub enum State {
     Pending,
+    ProfileQueued,
     Blocked,
     Done,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Profile {
+    pub handle: String,
+    pub limit: usize,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -18,12 +25,79 @@ pub struct Job {
     pub state: State,
     pub reason: Option<String>,
     pub snapshot_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Profile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+}
+
+fn valid_handle(name: &str) -> bool {
+    (1..=20).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "i" | "home"
+                | "explore"
+                | "search"
+                | "notifications"
+                | "messages"
+                | "settings"
+                | "login"
+                | "logout"
+                | "signup"
+                | "compose"
+                | "intent"
+                | "share"
+                | "hashtag"
+                | "bookmarks"
+                | "lists"
+                | "communities"
+                | "premium"
+                | "jobs"
+                | "tos"
+                | "privacy"
+                | "help"
+                | "about"
+                | "account"
+                | "download"
+                | "grok"
+        )
+}
+
+fn profile_handle(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    if !matches!(
+        u.host_str(),
+        Some(
+            "x.com"
+                | "www.x.com"
+                | "mobile.x.com"
+                | "twitter.com"
+                | "www.twitter.com"
+                | "mobile.twitter.com"
+                | "m.twitter.com"
+        )
+    ) {
+        return None;
+    }
+    let name = u.path().strip_prefix('/')?.trim_end_matches('/');
+    if !valid_handle(name) {
+        return None;
+    }
+    Some(name.to_owned())
+}
+
+fn profile_identity(handle: &str) -> String {
+    format!("x-profile:{}", handle.to_ascii_lowercase())
 }
 
 /// Extract one link from a copied URL or a platform share message. Never persist the caption.
-#[cfg(any(test, all(feature = "app", desktop)))]
+#[cfg(any(test, feature = "app"))]
 pub(crate) fn shared_link(text: &str) -> Result<&str> {
     ensure!(text.len() <= 64 * 1024, "剪贴板文字太长，请单独复制链接。");
+    if text.trim().strip_prefix('@').is_some_and(valid_handle) {
+        return Ok(text.trim());
+    }
     let lower = text.to_ascii_lowercase();
     let mut found = None;
     for (i, _) in lower.match_indices("http") {
@@ -50,7 +124,7 @@ pub(crate) fn shared_link(text: &str) -> Result<&str> {
         };
         found = Some(candidate);
     }
-    found.context("剪贴板里没有链接。请先复制一条 HTTP(S) 链接。")
+    found.context("请先复制一条链接或 X 博主的 @账号。")
 }
 
 fn source(raw: &str) -> Result<(String, String)> {
@@ -101,7 +175,19 @@ fn read(path: &Path) -> Result<Job> {
         .read_to_end(&mut data)?;
     ensure!(data.len() <= 16 * 1024, "排队记录过大");
     let job: Job = serde_json::from_slice(&data)?;
-    let (_, identity) = source(&job.url)?;
+    let (url, mut identity) = source(&job.url)?;
+    if let Some(p) = &job.profile {
+        ensure!(
+            profile_handle(&url).as_deref() == Some(p.handle.as_str())
+                && matches!(p.limit, 5 | 10 | 20 | 40)
+                && job.state != State::Pending
+                && job.snapshot_id.is_none(),
+            "博主任务无效"
+        );
+        identity = profile_identity(&p.handle);
+    } else {
+        ensure!(job.state != State::ProfileQueued, "缺少博主资料");
+    }
     ensure!(
         path.file_stem().and_then(|s| s.to_str()) == Some(job.id.as_str())
             && digest(identity.as_bytes()) == job.id,
@@ -111,12 +197,38 @@ fn read(path: &Path) -> Result<Job> {
 }
 
 pub fn enqueue(root: &Path, raw: &str) -> Result<Job> {
-    let (url, identity) = source(raw)?;
+    enqueue_with_limit(root, raw, 40)
+}
+
+pub(crate) fn enqueue_with_limit(root: &Path, raw: &str, limit: usize) -> Result<Job> {
+    let (mut url, mut identity) = if let Some(name) = raw.trim().strip_prefix('@') {
+        ensure!(valid_handle(name), "请输入有效的 X 博主账号");
+        source(&format!("https://x.com/{name}"))?
+    } else {
+        source(raw)?
+    };
+    let profile = if let Some(handle) = profile_handle(&url) {
+        ensure!(
+            matches!(limit, 5 | 10 | 20 | 40),
+            "请选择 5、10、20 或 40 篇"
+        );
+        identity = profile_identity(&handle);
+        url = format!("https://x.com/{handle}");
+        Some(Profile { handle, limit })
+    } else {
+        None
+    };
     let job = Job {
         id: digest(identity.as_bytes()),
         url,
         queued_at: Utc::now().to_rfc3339(),
-        state: State::Pending,
+        state: if profile.is_some() {
+            State::ProfileQueued
+        } else {
+            State::Pending
+        },
+        profile,
+        report: None,
         reason: None,
         snapshot_id: None,
     };
@@ -156,6 +268,7 @@ pub fn list_jobs(root: &Path) -> Result<Vec<Job>> {
 pub fn complete(root: &Path, id: &str, snapshot_id: &str) -> Result<()> {
     let path = path(root, id)?;
     let mut job = read(&path)?;
+    ensure!(job.profile.is_none(), "博主任务由星藏桌面版处理");
     let summary: Summary =
         serde_json::from_slice(&fs::read(folder(root, snapshot_id)?.join("summary.json"))?)?;
     ensure!(
@@ -193,20 +306,138 @@ pub fn block(root: &Path, id: &str, reason: &str) -> Result<()> {
 }
 
 pub fn retry(root: &Path, id: &str) -> Result<()> {
+    retry_with_limit(root, id, None)
+}
+
+pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> Result<()> {
     let path = path(root, id)?;
     let mut job = read(&path)?;
-    if job.state == State::Pending {
+    if matches!(job.state, State::Pending | State::ProfileQueued) {
         return Ok(());
     }
-    ensure!(job.state == State::Blocked, "只能重试未完成的链接");
-    job.state = State::Pending;
+    ensure!(
+        job.state == State::Blocked || job.profile.is_some(),
+        "只能重试未完成的链接"
+    );
+    job.state = if let Some(profile) = job.profile.as_mut() {
+        if let Some(limit) = limit {
+            ensure!(
+                matches!(limit, 5 | 10 | 20 | 40),
+                "请选择 5、10、20 或 40 篇"
+            );
+            profile.limit = limit;
+        }
+        job.queued_at = Utc::now().to_rfc3339();
+        job.report = None;
+        State::ProfileQueued
+    } else {
+        State::Pending
+    };
     job.reason = None;
     atomic(&path, &serde_json::to_vec(&job)?)
+}
+
+// The OS releases this lock on exit. A killed worker leaves the queued task resumable.
+#[cfg(any(test, feature = "app"))]
+pub(crate) fn run_profile(
+    root: &Path,
+    id: &str,
+    backup: impl FnOnce(&Path, &str, usize) -> Result<String>,
+) -> Result<Job> {
+    let path = path(root, id)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory(root).join("profiles.lock"))?;
+    lock.try_lock().context("另一项博主备份正在运行")?;
+    let mut job = read(&path)?;
+    let p = job.profile.as_ref().context("非博主任务")?;
+    ensure!(job.state == State::ProfileQueued, "任务已处理");
+    match backup(root, &p.handle, p.limit) {
+        Ok(message) => {
+            job.state = State::Done;
+            job.report = Some(message);
+        }
+        Err(err) => {
+            job.state = State::Blocked;
+            job.reason = Some(err.to_string().chars().take(300).collect());
+        }
+    }
+    atomic(&path, &serde_json::to_vec(&job)?)?;
+    Ok(job)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_links_are_distinct_and_old_queue_records_still_load() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let legacy_url = "https://x.com/Example";
+        let old = enqueue(root, "https://example.org/post")?;
+        let old_id = digest(legacy_url.as_bytes());
+        let old_data = serde_json::json!({"id":old_id,"url":legacy_url,"queued_at":old.queued_at,"state":"pending"});
+        fs::write(path(root, &old_id)?, serde_json::to_vec(&old_data)?)?;
+        let first = enqueue_with_limit(
+            root,
+            shared_link("分享 https://x.com/Example/?s=21 主页")?,
+            10,
+        )?;
+        assert_eq!(first.state, State::ProfileQueued);
+        assert_eq!(first.profile.unwrap().limit, 10);
+        assert_eq!(first.url, legacy_url);
+        for raw in [
+            "@EXAMPLE",
+            "https://www.twitter.com/example",
+            "https://mobile.x.com/EXAMPLE/",
+        ] {
+            assert_eq!(enqueue(root, shared_link(raw)?)?.id, first.id);
+        }
+        for raw in [
+            "https://x.com/Example/status/123",
+            "https://x.com/search?q=hello",
+            "https://x.com/home",
+            "https://x.com/i/bookmarks",
+            "https://x.com/Example/media",
+            "https://notx.com/Example",
+            "https://x.com.evil.org/Example",
+        ] {
+            assert_eq!(enqueue(root, raw)?.state, State::Pending);
+        }
+        assert!(enqueue(root, "@bad!").is_err());
+        assert!(enqueue_with_limit(root, "@one", 100).is_err());
+        assert!(list_jobs(root)?
+            .iter()
+            .any(|j| j.id == old_id && j.profile.is_none()));
+        assert!(run_profile(root, &old.id, |_, _, _| panic!()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn profile_worker_serializes_and_preserves_retry_and_result() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let j = enqueue(root, "@one")?;
+        let other = enqueue(root, "@two")?;
+        let stopped = run_profile(root, &j.id, |root, handle, limit| {
+            assert_eq!((handle, limit), ("one", 40));
+            assert!(run_profile(root, &other.id, |_, _, _| panic!()).is_err());
+            bail!("需要检查主页")
+        })?;
+        assert_eq!(stopped.state, State::Blocked);
+        assert_eq!(stopped.reason.as_deref(), Some("需要检查主页"));
+        assert!(run_profile(root, &j.id, |_, _, _| panic!()).is_err());
+        retry(root, &j.id)?;
+        let done = run_profile(root, &j.id, |_, _, _| Ok("新增 3 篇".into()))?;
+        assert_eq!(done.state, State::Done);
+        assert!(done.reason.is_none() && done.snapshot_id.is_none());
+        assert_eq!(enqueue(root, "@One")?.report.as_deref(), Some("新增 3 篇"));
+        retry(root, &j.id)?;
+        assert_eq!(list_jobs(root)?[1].state, State::ProfileQueued);
+        Ok(())
+    }
 
     #[test]
     fn paste_keeps_only_one_public_link() {

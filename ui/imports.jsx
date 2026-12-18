@@ -2,39 +2,71 @@ import { useRef, useState } from 'react'
 import { Icon, Panel } from './controls'
 import { invoke, platformOf } from './common'
 
-export function Queue({jobs, note, refresh, read, status}) {
+function ProfileLimit({limit,chooseLimit,id='batchSize'}) {
+  return <label className="profile-limit">
+    X 博主每次备份
+    <select id={id} aria-label="每次最多备份" value={limit}
+      onChange={e => chooseLimit(Number(e.target.value))}>
+      {[5,10,20,40].map(n => <option value={n} key={n}>最多 {n} 篇</option>)}
+    </select>
+  </label>
+}
+
+export function Queue({jobs, note, refresh, read, status, backup, change, limit, chooseLimit}) {
   const [busy, setBusy] = useState(false)
-  const pending = jobs.filter(j => j.state === 'pending').length
+  const pending = jobs.filter(j => ['pending','profile_queued'].includes(j.state)).length
   const blocked = jobs.filter(j => j.state === 'blocked').length
-  const labels = {pending:'待处理', blocked:'待人工确认', done:'已归档'}
-  async function act(job) {
+  const labels = {pending:'待处理', profile_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
+  async function retry(job) {
     setBusy(true)
     try {
-      if (job.state === 'blocked') await invoke('retry_archive', {id:job.id})
+      await invoke('retry_archive', {id:job.id, limit})
       await refresh()
-      if (job.state === 'done') await read(job.snapshot_id)
     } catch(e) {status(String(e), true)}
     finally {setBusy(false)}
   }
   return <section id="queuePanel">
-    <h1>归档队列 <span id="queueCount">{!!jobs.length && '（'+pending+' 条待处理，'+blocked+' 条待确认）'}</span></h1>
-    <p>链接由已配置的本机 Agent 核对后归档。</p>
-    <button className="quiet" id="refreshQueue" onClick={refresh}>刷新状态</button>
-    <p role="status">{note || (!jobs.length && '队列为空。尚未配置 Agent 时，链接会留在本机等待。')}</p>
-    <ul id="queueItems">{[...jobs].reverse().map(job => <li key={job.id}>
-      <span>{labels[job.state]} · {job.url}{job.reason && ' · ' + job.reason}</span>
-      {job.state !== 'pending' && <button className="quiet" disabled={busy} onClick={() => act(job)}>
-        {job.state === 'done' ? '打开归档' : '重新排队'}
-      </button>}
-    </li>)}</ul>
+    <div className="heading">
+      <h1>归档队列 <span id="queueCount">{!!jobs.length && '（'+pending+' 条待处理，'+blocked+' 条待确认）'}</span></h1>
+      <button className="quiet" id="refreshQueue" onClick={refresh}>刷新状态</button>
+    </div>
+    <div className="queue-info">
+      <div>粘贴 X 主页或 @账号，星藏会依次通过 EgoLite 备份近期新帖。<br/>单帖与文章由已配置的本机 Agent 处理。</div>
+      <ProfileLimit id="queueLimit" {...{limit,chooseLimit}}/>
+    </div>
+    <p role="status">{note || (!jobs.length && '队列为空，复制链接后点击上方的粘贴按钮。')}</p>
+    <ul id="queueItems">{[...jobs].reverse().map(job => {
+      const {profile, state, id, url} = job
+      const running = backup?.id === id
+      const title = profile ? 'X 博主 · @'+profile.handle : url
+      return <li key={id}>
+        <div className="job-body">
+          <strong>{title}</strong>
+          <div className="job-meta">
+            <span className={running ? 'running' : state}>{running ? '正在备份' : labels[state]}</span>
+            {profile && ' · 最多 '+profile.limit+' 篇'}
+            {(job.reason || job.report) && ' · '+(job.reason || job.report)}
+          </div>
+        </div>
+        <div className="job-actions">
+          {profile && state === 'blocked' && <button className="quiet" onClick={() =>
+            invoke('open_link',{url}).catch(e => status(String(e)))}>打开主页 ↗</button>}
+          {state === 'done' && <button className="quiet" onClick={() => profile ?
+            change('x',{find:'@'+profile.handle}) : read(job.snapshot_id)}>{profile ? '查看帖子' : '打开归档'}</button>}
+          {(state === 'blocked' || (profile && state === 'done')) && <button className="quiet" disabled={busy}
+            onClick={() => retry(job)}>{state === 'done' ? '备份新帖' : '重新排队'}</button>}
+        </div>
+      </li>
+    })}</ul>
   </section>
 }
 
-export function Capture({show, change, refresh, status, close, info, enqueue, queuing}) {
+export function Capture({change, refresh, status, close, info, enqueue, queuing, limit, chooseLimit}) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [link, setLink] = useState('')
   const paste = info.desktop !== false && !link.trim()
+  const account = link.trim().startsWith('@')
   const busy = saving || queuing
   async function submit(event) {
     event.preventDefault()
@@ -42,7 +74,7 @@ export function Capture({show, change, refresh, status, close, info, enqueue, qu
     const form = new FormData(event.currentTarget)
     setError('')
     try {
-      const url = form.get('url')
+      const url = form.get('url').trim()
       if (event.nativeEvent.submitter?.id === 'saveLink') {
         setSaving(true)
         const entry = await invoke('save_link', {url, title:form.get('title')})
@@ -58,60 +90,22 @@ export function Capture({show, change, refresh, status, close, info, enqueue, qu
   }
   return <Panel id="newPanel" title="新建归档" close={close} busy={busy}>
     <form id="capture" onSubmit={submit}>
-      <label htmlFor="url">作品或文章链接</label>
-      <input id="url" name="url" type="url" placeholder={paste ? '留空可直接从剪贴板入队' : 'https://…'}
+      <label htmlFor="url">作品链接、X 博主主页或 @账号</label>
+      <input id="url" name="url" type="text" spellCheck="false" autoCapitalize="off" placeholder={paste ? '留空可直接从剪贴板入队' : 'https://… 或 @账号'}
         required={!paste} autoComplete="off" value={link} onChange={e => {setLink(e.target.value); setError('')}}/>
-      <label htmlFor="linkTitle">收藏标题（可选）</label>
-      <input id="linkTitle" name="title" placeholder="给这条链接起个名字" maxLength={300}/>
-      <p>加入队列后由本机 Agent 处理。收藏链接只保存网址和标题。</p>
+      <ProfileLimit {...{limit,chooseLimit}}/>
+      <p>星藏通过 EgoLite 备份博主的近期新帖、配图和可见回复。单帖与文章交给本机 Agent 处理。</p>
       <div className="row">
         <button id="save" type="submit" disabled={busy}>
           {queuing ? '正在入队…' : paste ? '粘贴链接并加入归档队列' : '加入归档队列'}
         </button>
-        <button className="quiet" id="saveLink" type="submit" disabled={busy || !link.trim()}>收藏链接</button>
-        <button type="button" className="quiet" id="newX" disabled={busy} onClick={() => show('profile')}>备份 X 博主</button>
       </div>
       <p id="captureError" role="alert">{error}</p>
+      <div className="bookmark-row">
+        <input id="linkTitle" name="title" aria-label="收藏标题（可选）" placeholder="收藏标题（可选）" maxLength={300}/>
+        <button className="quiet" id="saveLink" type="submit" disabled={busy || !link.trim() || account}>收藏链接</button>
+      </div>
     </form>
-  </Panel>
-}
-
-export function Profile({show, close, info, backup, start, initial}) {
-  const [handle, setHandle] = useState(backup?.handle || initial)
-  const [note, setNote] = useState('')
-  function run(direct) {
-    const match = handle.trim().match(/^(?:https:\/\/(?:www\.)?(?:x|twitter)\.com\/|@)?(\w{1,20})\/?$/i)
-    if (!match) return setNote('请输入 @账号或完整的 X 主页链接。')
-    if (!direct) return invoke('open_link', {url:'https://x.com/'+match[1]}).catch(e => setNote(String(e)))
-    setNote('')
-    start(match[1], direct).catch(e => setNote(String(e)))
-  }
-  return <Panel id="profilePanel" title="备份 X 博主" close={close}>
-    <form id="profileForm" onSubmit={e => {
-      e.preventDefault()
-      if (!backup) run(info.ego && Number(new FormData(e.currentTarget).get('limit')))
-    }}>
-      <label htmlFor="handle">博主账号或公开主页链接</label>
-      <input id="handle" value={handle} onChange={e => setHandle(e.target.value)} disabled={!!backup}
-        placeholder="@账号或 https://x.com/…" required autoComplete="off"/>
-      {info.ego && <div id="direct">
-        <p>通过本机 EgoLite 打开主页和原帖，保存近期可见的原文、配图和回复。只处理新帖，遇到访问限制会停止。</p>
-        <div className="row">
-          <select id="batchSize" name="limit" defaultValue={backup?.limit} disabled={!!backup} aria-label="每次最多备份">
-            {[5,10,20,40].map(n => <option value={n} key={n}>最多 {n} 篇</option>)}
-          </select>
-          <button id="runBackup" disabled={!!backup}>开始备份</button>
-        </div>
-      </div>}
-    </form>
-    <p id="profileNote" role="status">{backup ? '正在备份 @'+backup.handle+'，可以关闭此面板继续阅读。请保持星藏运行。' : note}</p>
-    <h3>手动导出</h3>
-    <p>将星藏书签拖到书签栏，在公开主页或原帖记录可见内容，保存 JSON 后导入。每批最多 200 篇。</p>
-    <div className="row">
-      <button id="bookmark" className="quiet" onClick={() => invoke('open_bookmark').catch(e => setNote(String(e)))}>备份书签 ↗</button>
-      <button id="openProfile" className="quiet" onClick={() => run(false)}>打开主页 ↗</button>
-      <button id="profileImport" onClick={() => show('imports')}>导入备份</button>
-    </div>
   </Panel>
 }
 
@@ -168,6 +162,8 @@ export function Imports({close, info, refresh, status, read, change}) {
     <input type="file" id="file" ref={input} accept=".html,.htm,.json" hidden
       onChange={e => {if (e.target.files[0]) run(e.target.files[0])}}/>
     <button id="pickFile" disabled={busy} onClick={() => input.current.click()}><Icon name="post"/>选择文件</button>
+    <button id="bookmark" className="quiet" disabled={busy} onClick={() => invoke('open_bookmark')
+      .catch(e => setNote(String(e)))}>X 备份书签 ↗</button>
     {info.desktop !== false && <>
       <h3>导入媒体收藏或旧备份</h3>
       <p>选择含 media.json 和封面的收藏目录、X 博主目录或含 catalog.json 的星藏资料集。仅使用本地文件，可重复导入。</p>

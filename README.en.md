@@ -15,7 +15,7 @@ open -a StarFolio
 
 Includes the `folio` CLI. This release is ad-hoc signed and has not been notarized by Apple. macOS may block first launch. Back up existing data and move any manual install aside first. In Settings, check for an update and choose **更新并重启** to upgrade through Homebrew and relaunch. Opt-in startup and daily checks are off by default.
 
-Select **X → 备份博主** to archive a public profile. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+Copy an X profile URL or @handle and select **粘贴链接并加入归档队列**. The desktop app runs queued profiles in order, skips known posts and remembers your 5, 10, 20 or 40 post limit (default 40). Use **备份新帖** to check an archived profile again. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
 
 ## Media bookmarks
 
@@ -43,7 +43,7 @@ Use the thumbnail strip or arrow keys to navigate a gallery. Click a preview to 
 
 ## Link queue
 
-The link form saves a local request without opening the page or extracting it. A separate Agent must process the queue and verify the offline archive. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
+The desktop app processes profile jobs. Individual posts and articles wait for a separate local Agent to verify and archive them. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
 
 ## Development
 

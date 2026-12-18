@@ -31,22 +31,22 @@ async fn edit_folders(h: AppHandle, change: folders::Edit) -> Result<folders::Fo
         .map_err(msg)
 }
 #[tauri::command]
-fn enqueue_url(h: AppHandle, url: String) -> Result<queue::Job, String> {
-    queue::enqueue(&root(&h).map_err(msg)?, &url).map_err(msg)
+fn enqueue_url(h: AppHandle, url: String, limit: Option<usize>) -> Result<queue::Job, String> {
+    queue::enqueue_with_limit(&root(&h).map_err(msg)?, &url, limit.unwrap_or(40)).map_err(msg)
 }
 #[tauri::command]
-async fn enqueue_clipboard(h: AppHandle) -> Result<queue::Job, String> {
+async fn enqueue_clipboard(h: AppHandle, limit: Option<usize>) -> Result<queue::Job, String> {
     #[cfg(desktop)]
     {
         let r = root(&h).map_err(msg)?;
-        tauri::async_runtime::spawn_blocking(move || clipboard::enqueue(&r))
+        tauri::async_runtime::spawn_blocking(move || clipboard::enqueue(&r, limit.unwrap_or(40)))
             .await
             .map_err(|e| e.to_string())?
             .map_err(msg)
     }
     #[cfg(not(desktop))]
     {
-        let _ = h;
+        let _ = (h, limit);
         Err("请在「新建归档」中粘贴链接。".into())
     }
 }
@@ -59,8 +59,8 @@ async fn archive_queue(h: AppHandle) -> Result<Vec<queue::Job>, String> {
         .map_err(msg)
 }
 #[tauri::command]
-fn retry_archive(h: AppHandle, id: String) -> Result<(), String> {
-    queue::retry(&root(&h).map_err(msg)?, &id).map_err(msg)
+fn retry_archive(h: AppHandle, id: String, limit: Option<usize>) -> Result<(), String> {
+    queue::retry_with_limit(&root(&h).map_err(msg)?, &id, limit).map_err(msg)
 }
 #[tauri::command]
 fn categorize(h: AppHandle, id: String, name: String) -> Result<(), String> {
@@ -241,9 +241,9 @@ async fn import_profile(h: AppHandle, content: String) -> Result<x_backup::Repor
 }
 
 #[tauri::command]
-async fn backup_profile(h: AppHandle, handle: String, limit: usize) -> Result<String, String> {
+async fn run_profile_job(h: AppHandle, id: String) -> Result<queue::Job, String> {
     let r = root(&h).map_err(msg)?;
-    tauri::async_runtime::spawn_blocking(move || profile::backup(&r, &handle, limit))
+    tauri::async_runtime::spawn_blocking(move || queue::run_profile(&r, &id, profile::backup))
         .await
         .map_err(|e| e.to_string())?
         .map_err(msg)
@@ -294,7 +294,7 @@ pub fn run() {
             import_directory,
             import_profile,
             open_bookmark,
-            backup_profile,
+            run_profile_job,
             import_file
         ])
         .run(tauri::generate_context!())

@@ -1,8 +1,9 @@
 # 归档队列 / Archive queue
 
-**录入不是归档。** 「加入归档队列」和 `folio enqueue <url>` 只校验链接格式、在本机保存待办；不打开网页、不解析正文、不向 Agent 上传内容。X 的分享链接按帖子 ID 去重；其他链接按去掉锚点后的完整地址去重，保留查询参数。重复提交不会覆盖已有状态。浏览器文件导入独立使用。旧的显式 CLI `folio save <url>` 仍可手动运行，但不是队列的处理方式。
+书架「粘贴链接并加入归档队列」、新建归档和 `folio enqueue` 共用本机队列。桌面版主动粘贴时读取一次剪贴板，从分享文字提取单条链接，也支持单独复制 X 的 @账号。
 
-桌面书架顶部和空链接表单提供「粘贴链接并加入归档队列」。仅在触发时读取剪贴板，分享文字只保留其中一条 HTTP(S) 链接。看到多条链接时请单独复制。填写链接后由表单直接提交，不再读取剪贴板。
+- 博主主页或 @账号按不区分大小写的账号去重。任务带有 `profile.handle` 和 `profile.limit`，待运行状态为 `profile_queued`。由星藏桌面版使用 EgoLite 逐个处理，运行期间持有文件锁，退出后可恢复。成功时 `done` 携带 `report`，没有单篇快照编号。未完成时 `blocked` 记录原因。手动「备份新帖」或「重新排队」后只补新帖。
+- 单帖和普通链接以 `pending` 等待外部 Agent。X 单帖按帖子编号去重，其他链接按去掉锚点后的完整地址去重，保留查询参数。旧任务保留原有类型及状态。
 
 ## 本机 Agent 接口
 
@@ -13,4 +14,4 @@
 3. `folio verify <snapshot-id>` 并打开本地阅读页核对正文与图片。`folio queue-done <job-id> <snapshot-id>` 再核对来源身份、完整性后，原子写入完成状态。同来源 X 别名可匹配；其他域名或路径重定向不能自动视为同一篇，需核对再用原链接归档。
 4. 需要登录、安全验证或暂时不能确认原文时，用 `folio queue-block <job-id> <简短原因>` 保留待办，不绕过。条件满足后，用户可点击「重新排队」或用 `folio queue-retry <job-id>` 重试。
 
-**English:** Configure a separate Agent on the same machine. Read `folio queue`, process only `pending` jobs with evidence from a normal browser, and verify the offline copy. `folio queue-done <job-id> <snapshot-id>` requires a verified snapshot of the same source. Use `folio queue-block <job-id> <reason>` for blocked requests; retry by UI or `folio queue-retry <job-id>`. The link form never fetches or publishes content.
+**English:** Configure a separate Agent on the same machine. Read `folio queue`, process only `pending` jobs with evidence from a normal browser, and verify the offline copy. `folio queue-done <job-id> <snapshot-id>` requires a verified snapshot of the same source. Use `folio queue-block <job-id> <reason>` for blocked requests; retry by UI or `folio queue-retry <job-id>`. The desktop app handles profile_queued jobs locally. External Agents only consume pending links.

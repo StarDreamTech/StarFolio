@@ -4,7 +4,7 @@ const options = __STARFOLIO_OPTIONS__;
 const readScreen = __STARFOLIO_EXTRACT__;
 const {handle,limit,known}=options;
 const base='https://x.com/'+handle;
-const task=await taskSpace('StarFolio '+options.run);
+const task=await createTaskSpace('StarFolio '+options.run);
 const page=task.page('p1');
 const posts=[];
 let stopped=false;
@@ -24,8 +24,13 @@ async function visible() {
   return page.evaluate(readScreen);
 }
 async function advance(){
-  await page.evaluate(()=>window.scrollBy(0,Math.round(innerHeight*.8)));
-  await page.waitForTimeout(900);
+  const last=await page.evaluate(()=>{
+    const href=[...document.querySelectorAll('article time')].at(-1)?.closest('a')?.pathname;
+    window.scrollBy(0,Math.round(innerHeight*.8));
+    return href||'';
+  });
+  await page.waitForFunction(old=>[...document.querySelectorAll('article time')].at(-1)?.closest('a')?.pathname!==old,
+    last,{timeout:1200}).catch(()=>{});
 }
 try {
   await load(base);
@@ -54,7 +59,11 @@ try {
       collectImages(post);
       let stable=0,required=0;
       for(let n=0;n<8;n++){
-        await page.waitForTimeout(350);
+        const since=await page.evaluate(()=>performance.now());
+        await page.waitForFunction(({id,since})=>{
+          const el=[...document.querySelectorAll('article time')].find(t=>t.closest('a')?.pathname.endsWith('/status/'+id))?.closest('article');
+          return performance.now()-since>=350 && el && [...el.querySelectorAll('img')].every(img=>img.complete);
+        },{id,since},{timeout:800}).catch(()=>{});
         const later=await visible();
         if(!later||later.id!==id)throw Error('No original');
         const before=slots.size;

@@ -15,3 +15,4 @@ description: 维护星藏 StarFolio 的本地书架、X 归档迁移、桌面版
 - 列表缺失提示从现有清单中区分 X 视频封面和回复配图。修复旧快照时先在副本核对图片位置、来源和原文哈希，补齐后同步校验 manifest.json、summary.json 和 index.html。`folio verify` 验证已保存资源，仍需查看书架缺失计数。 [2026-12-17 | Codex | GPT-6]
 - 平台图标按 ui/common.js 的 platformOf 和原始 X 类型筛选。桌面目录导入及 folio import-media 共用 src-tauri/src/media.rs，media.json 中的封面必须使用目录内相对路径和 SHA-256，附加字段保存在条目 source_fields。复导按 URL 跳过已有媒体快照，仅为新增项设置文件夹。实测通过独立 HOME 验证目录导入、抖音卡片及文件夹联动。 [2026-12-17 | Codex | GPT-6]
 - 桌面版仅在用户主动粘贴入队时调用 enqueue_clipboard，Rust 从分享文案提取单个链接，继续走 queue::enqueue 去重。已填网址走 enqueue_url。独立 HOME 的 macOS 0.6.1 窗口验证过书架按钮直接入队、弹窗重复提交保持单条。 [2026-12-17 | Codex | GPT-6]
+- 0.7.0 起剪贴板、手动录入及 CLI 共用 queue.rs 识别 X 主页与 @账号。带 profile 的 profile_queued 任务由桌面版依次执行 run_profile_job，外部 Agent 仍只领取 pending。博主完成后读取 report，无单帖 snapshot_id。隔离 HOME 搭配模拟浏览器结果验证过粘贴主页、账号去重、重启处理待办及失败状态。 [2026-12-18 | Codex | GPT-6]

@@ -4,13 +4,13 @@ use anyhow::Result;
 use tauri::WebviewWindow;
 
 #[cfg(desktop)]
-pub(crate) fn enqueue(root: &std::path::Path) -> Result<crate::queue::Job> {
+pub(crate) fn enqueue(root: &std::path::Path, limit: usize) -> Result<crate::queue::Job> {
     let text = arboard::Clipboard::new()
         .and_then(|mut board| board.get_text())
         .map_err(|_| {
             anyhow::anyhow!("无法读取剪贴板文字，请复制链接后重试，或在「新建归档」手动填写。")
         })?;
-    crate::queue::enqueue(root, crate::queue::shared_link(&text)?)
+    crate::queue::enqueue_with_limit(root, crate::queue::shared_link(&text)?, limit)
 }
 
 #[cfg(desktop)]

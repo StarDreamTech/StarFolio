@@ -89,6 +89,28 @@ kbd{white-space:nowrap;font:12px system-ui;border:1px solid var(--border);border
 #queueCount{font-size:13px;color:var(--muted)}
 #queueItems{padding:0}
 #queueItems li{border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;justify-content:space-between;padding:15px 0;overflow-wrap:anywhere}
+.queue-info,.job-actions,.profile-limit,#capture .profile-limit,.bookmark-row{display:flex;align-items:center;gap:10px}
+.queue-info{margin-top:16px;justify-content:space-between;flex-wrap:wrap;background:var(--paper);padding:14px 16px;border-radius:12px;color:var(--muted);font-size:13px}
+.profile-limit{white-space:nowrap;font-size:13px;color:var(--text);justify-content:space-between}
+.profile-limit select{padding:6px 9px;margin:0;width:auto}
+.job-body{min-width:0}
+.job-body strong{font-size:14px;font-weight:550}
+.job-meta{color:var(--muted);font-size:13px;margin-top:5px}
+.job-meta .blocked{color:var(--warn)}
+.job-meta .running,.job-meta .done{color:var(--accent)}
+.job-actions{gap:6px;flex-shrink:0}
+.job-actions:empty{display:none}
+.job-actions button,#refreshQueue{font-size:13px;padding:7px 10px}
+.bookmark-row{border-top:1px solid var(--border);padding-top:12px;margin-top:16px}
+.bookmark-row input{flex:1}
+#bookmark{margin-left:8px}
+#captureError:empty{display:none}
+#captureError{color:var(--warn)}
+@media(max-width:690px){
+  #queueItems li,#queuePanel .heading{flex-wrap:wrap}
+  #queuePanel h1{font-size:19px}
+  #xPanel{align-items:flex-start;flex-direction:column}
+}
 .tools{justify-content:center;padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap;gap:7px}
 .tools button{padding:7px 10px}
 #reader{display:flex;flex-direction:column;height:100vh}
@@ -104,8 +126,6 @@ dialog .close{padding:6px;background:var(--paper);border-radius:50%}
 dialog label,dialog p{font-size:13px}
 dialog input:not([type=checkbox]),dialog select{display:block;margin:7px 0;width:100%}
 .row{justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
-#profileForm{flex-wrap:nowrap}
-#newX{margin-right:auto}
 .settings{background:var(--paper);border-radius:12px}
 .settings span{font-size:13px}
 .about img{width:48px;height:48px}
@@ -150,10 +170,7 @@ p:empty{display:none}
 }
 .subnav .portrait{margin-left:0}
 dialog .heading h2{margin-right:auto}
-#batchSize{flex:1;margin:0}
-#profileNote:not(:empty),#importState:not(:empty){padding:10px 12px;border-radius:9px;background:var(--hover);color:var(--text)}
-#profilePanel .row{justify-content:flex-start;gap:8px}
-#profilePanel .row button{padding-inline:10px}
+#importState:not(:empty){padding:10px 12px;border-radius:9px;background:var(--hover);color:var(--text)}
 
 .tools .article-nav{display:flex;align-items:center;gap:4px}
 .article-nav button{width:34px;height:34px;padding:0}
@@ -282,8 +299,7 @@ button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969c
 .media-grid .card .stats{margin-top:auto;padding:6px 30px 0 0;min-height:25px;color:var(--text)}
 .media-grid .stats svg{margin:0;color:#d45d77}
 .media-grid .file-action{position:absolute;bottom:6px;right:7px;padding:6px}
-#capture .row{display:grid;grid-template-columns:1fr 1fr}
-#capture #save{grid-column:1/-1}
+#capture #save{width:100%}
 #pasteQueue{gap:0}
 #pasteQueue svg{margin-right:6px}
 #pasteQueue b{display:none;font-weight:inherit}

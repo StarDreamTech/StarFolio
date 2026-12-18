@@ -4,7 +4,7 @@ import { invoke, initialZone, dateDisplay, pageSize, preference, platformOf } fr
 import { filtered, newView, Shelf } from './shelf'
 import { Reader } from './reader'
 import { Settings, useUpdates } from './settings'
-import { Capture, Queue, Profile, Imports } from './imports'
+import { Capture, Queue, Imports } from './imports'
 import { emptyFolders, folderOptions, FolderPanel, unfiled } from './folders'
 
 function prefersChinese(language) {
@@ -27,6 +27,11 @@ function App() {
   const [panel, show] = useState(null)
   const [queuing, setQueuing] = useState(false)
   const [backup, setBackup] = useState(null)
+  const [paused, setPaused] = useState('')
+  const [limit, setLimit] = useState(() => {
+    const saved = Number(preference('profileLimit'))
+    return [5,10,20,40].includes(saved) ? saved : 40
+  })
   const [zone, setZone] = useState(initialZone)
   const [language, setLanguage] = useState(() => {
     const saved = preference('readingLanguage')
@@ -39,8 +44,6 @@ function App() {
   const generation = useRef(0)
   const refreshId = useRef(0)
   const timer = useRef(null)
-  const activePanel = useRef(null)
-  useLayoutEffect(() => {activePanel.current = panel}, [panel])
   const status = useCallback((text, persist = false) => {
     clearTimeout(timer.current)
     setMessage(text)
@@ -145,42 +148,54 @@ function App() {
     }
   }, [refresh, article, view.section])
 
-  async function start(handle, limit) {
-    setBackup({handle, limit})
-    try {
-      const message = await invoke('backup_profile', {handle, limit})
-      await refresh()
-      if (activePanel.current === 'profile') {
-        show(null)
-        change('x', {find:'@'+handle})
-      }
-      status(message)
-    } catch(e) {
-      await refresh()
-      if (activePanel.current !== 'profile') status(String(e))
-      else throw e
-    } finally {setBackup(null)}
+  function chooseLimit(value) {
+    setLimit(value)
+    try {localStorage.setItem('starfolio.profileLimit', String(value))}
+    catch {status('本次选择已生效，无法保存下次使用的篇数。')}
   }
+
+  // One worker for the whole app, including while the queue is hidden.
+  useEffect(() => {
+    if (backup || paused || note || !updates.info.desktop) return
+    const next = jobs.find(j => j.profile && j.state === 'profile_queued')
+    if (!next) return
+    setBackup(next)
+    invoke('run_profile_job', {id:next.id}).then(async result => {
+      setJobs(list => list.map(j => j.id === next.id ? result : j))
+      status('@'+next.profile.handle+' · '+(result.report || result.reason))
+      await refresh()
+    }).catch(error => {
+      setPaused('博主备份已暂停，点击刷新状态重试。'+error)
+    }).finally(() => setBackup(null))
+  }, [backup, paused, note, jobs, updates.info.desktop, refresh, status])
 
   const close = () => show(null)
   async function enqueue(url) {
     if (queuing) return
     setQueuing(true)
     try {
-      const job = url == null ? await invoke('enqueue_clipboard') : await invoke('enqueue_url', {url})
+      const job = url == null ? await invoke('enqueue_clipboard', {limit}) : await invoke('enqueue_url', {url,limit})
       if (panel === 'new') close()
       change('queue')
       await refresh()
+      if (job.profile) {
+        const name = '@'+job.profile.handle
+        status(name + (job.state === 'done' ? ' 已备份，可在队列中备份新帖。' :
+          job.state === 'blocked' ? ' 需要确认，请查看队列提示。' :
+          jobs.some(j => j.id === job.id) ? ' 已在归档队列中。' : ' 已加入博主备份队列。'))
+        return
+      }
       status(job.state === 'done' ? '这条链接已归档。' : job.state === 'blocked' ? '已在队列中，等确认后可重新排队。' :
         jobs.some(j => j.id === job.id) ? '这条链接已在归档队列中。' : '已加入归档队列，等待 Agent 处理。')
     } finally {setQueuing(false)}
   }
-  const actions = {close, refresh, show, status, change, read, info:updates.info, enqueue, queuing}
+  const actions = {close, refresh, status, change, read, info:updates.info, enqueue, queuing, limit, chooseLimit}
   return <>
     <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search, folders, folderList, editFolder}}
       paste={updates.info.desktop !== false && (() => enqueue().catch(e => status(String(e))))} queuing={queuing}
-      pending={jobs.filter(j => ['pending','blocked'].includes(j.state)).length} panel={show} version={updates.hint}>
-      <Queue {...{jobs, note, refresh, read, status}}/>
+      pending={jobs.filter(j => j.state !== 'done').length} panel={show} version={updates.hint}>
+      <Queue {...{jobs,backup,change,read,status,limit,chooseLimit}} note={note || paused}
+        refresh={async () => {await refresh(); setPaused('')}}/>
     </Shelf>
     {article && <Reader key={article.id} rows={result.rows} settings={() => show('settings')}
       {...{article, catalog, read, back, refresh, displayTime, busy, status, folders, editFolder}}/>}
@@ -189,8 +204,6 @@ function App() {
     {panel === 'settings' && <Settings {...{updates, backup, path, language, zone, save, status, close}}/>}
     {panel === 'new' && <Capture {...actions}/>}
     {panel === 'imports' && <Imports {...actions}/>}
-    {panel === 'profile' && <Profile {...actions} {...{backup, start}}
-      initial={view.author ? result.rows[0]?.author?.label.match(/@\w+/)?.[0] || '' : ''}/>}
     <div role="status" aria-live="polite" id="status">{message}</div>
   </>
 }

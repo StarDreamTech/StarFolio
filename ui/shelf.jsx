@@ -258,7 +258,7 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
           <div><b id="xTitle">{count === 1 ? posts[0].author?.label || '未署名' : count + ' 位博主'}</b>
             <p id="xStats">{posts.length} 篇主帖 · {posts.reduce((a,s) => a+Math.max(0,s.posts-1),0).toLocaleString()} 条回复 · {posts.reduce((a,s) => a+s.images,0)} 张图片</p>
           </div>
-          <button id="backupBtn" onClick={() => panel('profile')}>备份博主</button>
+          <small>{paste ? '复制博主主页或 @账号，点上方按钮入队' : '在「新建归档」中填写博主主页或 @账号'}</small>
         </div>}
         <small id="count" aria-live="polite">{rows.length ? '显示第 '+(start+1)+'–'+end+' 篇 · ' : ''}匹配 {rows.length} 篇 / 全部 {catalog.length} 篇</small>
         <div id="items" className={grid && rows.length ? 'media-grid '+section : ''}>

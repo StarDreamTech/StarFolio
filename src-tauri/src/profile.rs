@@ -75,17 +75,12 @@ pub fn backup(root: &Path, handle: &str, limit: usize) -> Result<String> {
         return Ok("当前可见范围内没有新帖。".into());
     }
     let report = x_backup::import_profile(root, data)?;
-    Ok(format!(
-        "{}新增 {} 篇，{} 条回复，缺图 {} 处。",
-        if stopped {
-            "页面不可用，已提前停止。"
-        } else {
-            ""
-        },
-        report.added,
-        report.replies,
-        report.missing_images
-    ))
+    let message = format!(
+        "新增 {} 篇，{} 条回复，缺图 {} 处。",
+        report.added, report.replies, report.missing_images
+    );
+    ensure!(!stopped, "备份提前停止。{message}请检查主页是否可见。");
+    Ok(message)
 }
 
 #[cfg(test)]
