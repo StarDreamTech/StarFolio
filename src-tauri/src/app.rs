@@ -241,6 +241,15 @@ async fn import_profile(h: AppHandle, content: String) -> Result<x_backup::Repor
 }
 
 #[tauri::command]
+async fn run_wechat_job(h: AppHandle, id: String) -> Result<queue::Job, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || queue::run_wechat(&r, &id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
 async fn run_profile_job(h: AppHandle, id: String) -> Result<queue::Job, String> {
     let r = root(&h).map_err(msg)?;
     tauri::async_runtime::spawn_blocking(move || queue::run_profile(&r, &id, profile::backup))
@@ -295,6 +304,7 @@ pub fn run() {
             import_profile,
             open_bookmark,
             run_profile_job,
+            run_wechat_job,
             import_file
         ])
         .run(tauri::generate_context!())

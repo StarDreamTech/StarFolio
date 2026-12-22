@@ -626,7 +626,8 @@ test('media icons, folders, original order, local covers and likes',async t => {
     row(2,{url:'https://v.douyin.com/2',media:{position:1,likes:0,cover:'2.jpg'}}),
     row(3,{url:'https://notdouyin.com/video/3'}),
     row(4,{url:'https://b23.tv/4'}),row(5,{url:'https://www.bilibili.com/video/5'}),
-    row(6,{url:'https://zhuanlan.zhihu.com/p/6'}),row(7,{url:'https://twitter.com/user/status/7'})
+    row(6,{url:'https://zhuanlan.zhihu.com/p/6'}),row(7,{url:'https://twitter.com/user/status/7'}),
+    row(8,{url:'https://mp.weixin.qq.com/s/example'})
   ]
   const {click,set,all,$,cards,last}=await boot(t,{rows,handlers:{
     folders:()=>({names:{f:'主题'},articles:{1:'f',4:'f'}})
@@ -649,7 +650,48 @@ test('media icons, folders, original order, local covers and likes',async t => {
   await click('xBtn')
   assert.equal(cards()[0].firstChild.textContent,'Article 7')
   await click('xBtn')
-  assert.equal(cards().length,7)
+  assert.equal(cards().length,8)
+  await click('wechatBtn')
+  assert.equal($('wechatCount').textContent,'1')
+  assert.equal(cards()[0].firstChild.textContent,'Article 8')
+  await click('wechatBtn')
+  assert.equal(cards().length,8)
+})
+
+test('WeChat articles filter by host and run through the desktop browser queue',async t=>{
+  let finish,jobs=[]
+  const url='https://mp.weixin.qq.com/s/example'
+  const a=await boot(t,{info:{homebrew:true,ego:true,desktop:true},handlers:{
+    archive_queue:()=>jobs.slice(),
+    enqueue_url:({url:input})=>{
+      assert.equal(input,url)
+      jobs=[{id:'wechat-1',url,state:'wechat_queued'}]
+      return jobs[0]
+    },
+    run_wechat_job:({id})=>new Promise(resolve=>{
+      assert.equal(id,'wechat-1')
+      finish=()=>{jobs=[{...jobs[0],state:'done',snapshot_id:'snap-1'}];resolve(jobs[0])}
+    }),
+    check_update:()=>'1.1.0',
+    install_update:()=>{}
+  }})
+  await a.click('addBtn')
+  await a.set('url',url)
+  assert.match(a.$('newPanel').textContent,/这篇公众号文章的正文和配图/)
+  assert.equal(a.$('batchSize'),null)
+  await a.click('save')
+  assert.equal(a.last('run_wechat_job').id,'wechat-1')
+  assert.match(a.$('queueItems').textContent,/公众号 ·/)
+  assert.match(a.$('queueItems').textContent,/正在备份/)
+  await a.click('aboutBtn')
+  await a.click('checkUpdate')
+  await a.click('installUpdate')
+  assert.match(a.$('updateState').textContent,/等待公众号文章备份/)
+  finish()
+  await a.tick()
+  assert.match(a.$('queueItems').textContent,/已归档/)
+  await a.click(a.all('.job-actions button')[0])
+  assert.equal(a.last('read').id,'snap-1')
 })
 
 test('direct bookmark saves to local shelf without queueing a network capture',async t => {

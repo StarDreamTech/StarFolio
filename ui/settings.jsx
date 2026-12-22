@@ -43,7 +43,7 @@ export function useUpdates(show) {
   }, [info, auto, check])
   async function install(backup) {
     if (!version || checking.current) return
-    if (backup) return setMessage('请等待博主备份完成后再更新。')
+    if (backup) return setMessage(backup.profile ? '请等待博主备份完成后再更新。' : '请等待公众号文章备份完成后再更新。')
     checking.current = true
     setBusy(true)
     setMessage(info.homebrew ? '正在通过 Homebrew 升级并校验，完成后会自动重启…' : '正在下载并校验签名，完成后将重启…')

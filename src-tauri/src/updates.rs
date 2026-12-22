@@ -46,7 +46,7 @@ pub(super) fn app_info(h: AppHandle) -> AppInfo {
     AppInfo {
         homebrew,
         desktop: cfg!(desktop),
-        ego: cfg!(desktop) && crate::profile::executable().is_some(),
+        ego: cfg!(desktop) && crate::browser::executable().is_some(),
         version: h.package_info().version.to_string(),
         update_supported: homebrew || supported(&h),
     }

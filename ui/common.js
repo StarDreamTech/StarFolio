@@ -1,7 +1,7 @@
 export const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 export const isX = s => s.kind?.startsWith('X ·');
 export const pageSize = 20;
-export const platforms = {x:'X', douyin:'抖音', zhihu:'知乎', bilibili:'B 站'}
+export const platforms = {x:'X', wechat:'公众号', douyin:'抖音', zhihu:'知乎', bilibili:'B 站'}
 const domains = {
   x:['x.com','twitter.com'], douyin:['douyin.com','iesdouyin.com'],
   zhihu:['zhihu.com'], bilibili:['bilibili.com','b23.tv']
@@ -13,6 +13,7 @@ export function platformOf(s) {
     try {host = new URL(s.url).hostname} catch {return ''}
   }
   host = host?.toLowerCase().replace(/\.$/,'') || ''
+  if (host === 'mp.weixin.qq.com') return 'wechat'
   return Object.keys(domains).find(k => domains[k].some(d => host === d || host.endsWith('.'+d))) || ''
 }
 export const aiLabel = s => ({

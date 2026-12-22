@@ -1,5 +1,7 @@
 pub mod ai;
 pub mod avatars;
+mod browser;
+mod wechat;
 #[cfg(all(target_os = "macos", any(feature = "app", test)))]
 #[cfg_attr(not(feature = "app"), allow(dead_code))]
 mod brew;
@@ -312,7 +314,12 @@ fn make(
     let mut u = Url::parse(raw.trim())?;
     public(&u)?;
     u.set_fragment(None);
-    let stable = data
+    let is_wechat = wechat::is_host(&u);
+    if is_wechat {
+        u = wechat::canonical(&u).context("请粘贴微信公众号文章的 /s/ 链接")?;
+    }
+    let raw = if is_wechat { u.as_str().to_owned() } else { raw.to_owned() };
+    let mut stable = data
         .filter(|x| x.trim_start().starts_with('{'))
         .and_then(|d| {
             serde_json::from_str::<serde_json::Value>(d)
@@ -337,6 +344,9 @@ fn make(
                     )
                 })
         });
+    if is_wechat {
+        stable = Some(digest(format!("wechat-v1|{u}").as_bytes()));
+    }
     if let Some(id) = &stable {
         let p = folder(root, id)?;
         if p.is_dir() {
@@ -373,7 +383,23 @@ fn make(
     let mut grab = |u: &Url| imgs.save(u);
     let mut unknown_missing = 0;
     let mut imported_category = None;
-    let (kind, title, mut entries, missing, pagination_error) = if let Some(data) = data {
+    let (kind, title, mut entries, missing, pagination_error) = if is_wechat {
+        let live;
+        let html = match data {
+            Some(html) => html,
+            None => {
+                live = wechat::fetch(&u)?;
+                &live
+            }
+        };
+        let (title, entries) = wechat::article(html, &u, &mut grab)?;
+        let failed = imgs.assets.iter().filter(|a| a.error.is_some()).count();
+        if let Some(reason) = imgs.assets.iter().find_map(|a| a.error.as_deref()) {
+            bail!("有 {failed} 张公众号图片未能保存，{reason}。请检查网络后重试");
+        }
+        audit.stages.push("wechat_article".into());
+        (wechat::KIND, title, entries, vec![], None)
+    } else if let Some(data) = data {
         if data.trim_start().starts_with('{') {
             let v: serde_json::Value = serde_json::from_str(data)?;
             if v["source"] == "x" {
@@ -498,7 +524,7 @@ fn make(
     };
     let c = Capture {
         version: 2,
-        input_url: raw.to_string(),
+        input_url: raw,
         topic_id,
         extractor_version: env!("CARGO_PKG_VERSION").into(),
         audit,
@@ -525,7 +551,9 @@ fn folder(root: &Path, id: &str) -> Result<PathBuf> {
     Ok(root.join("snapshots").join(id))
 }
 fn category(kind: &str) -> &'static str {
-    if kind.starts_with("Discourse") {
+    if kind == wechat::KIND {
+        "公众号文章"
+    } else if kind.starts_with("Discourse") {
         "论坛讨论"
     } else if kind.starts_with("X ·") {
         "社交帖子"
@@ -637,7 +665,7 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
     } else {
         format!("<a href=\"{}\">原文</a> · ", esc(&s.url))
     };
-    let count = if s.media.is_some() {
+    let count = if s.media.is_some() || s.kind == wechat::KIND {
         esc(&s.kind)
     } else if s.kind == local_media::LOCAL_IMAGE {
         "图片收藏".into()
@@ -679,6 +707,13 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
             "<article class=\"post\" id=\"p{}\"><p class=\"meta\">{face}{post_link} · {by}",
             e.number
         );
+        if s.kind == wechat::KIND {
+            for field in ["author", "copyright"] {
+                if let Some(value) = e.source_fields.get(field).and_then(|v| v.as_str()) {
+                    h += &format!(" · {}", esc(value));
+                }
+            }
+        }
         if let Some(v) = &e.uid {
             h += &format!(" · ID {}", esc(v))
         }

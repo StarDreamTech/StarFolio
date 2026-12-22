@@ -14,9 +14,9 @@ function ProfileLimit({limit,chooseLimit,id='batchSize'}) {
 
 export function Queue({jobs, note, refresh, read, status, backup, change, limit, chooseLimit}) {
   const [busy, setBusy] = useState(false)
-  const pending = jobs.filter(j => ['pending','profile_queued'].includes(j.state)).length
+  const pending = jobs.filter(j => ['pending','profile_queued','wechat_queued'].includes(j.state)).length
   const blocked = jobs.filter(j => j.state === 'blocked').length
-  const labels = {pending:'待处理', profile_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
+  const labels = {pending:'待处理', profile_queued:'等待备份', wechat_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
   async function retry(job) {
     setBusy(true)
     try {
@@ -31,14 +31,15 @@ export function Queue({jobs, note, refresh, read, status, backup, change, limit,
       <button className="quiet" id="refreshQueue" onClick={refresh}>刷新状态</button>
     </div>
     <div className="queue-info">
-      <div>粘贴 X 主页或 @账号，星藏会依次通过 EgoLite 备份近期新帖。<br/>单帖与文章由已配置的本机 Agent 处理。</div>
-      <ProfileLimit id="queueLimit" {...{limit,chooseLimit}}/>
+      <div>星藏通过 EgoLite 自动备份公众号文章和 X 博主的近期新帖。<br/>其他链接由已配置的本机 Agent 处理。</div>
+      {jobs.some(j => j.profile) && <ProfileLimit id="queueLimit" {...{limit,chooseLimit}}/>}
     </div>
     <p role="status">{note || (!jobs.length && '队列为空，复制链接后点击上方的粘贴按钮。')}</p>
     <ul id="queueItems">{[...jobs].reverse().map(job => {
       const {profile, state, id, url} = job
       const running = backup?.id === id
-      const title = profile ? 'X 博主 · @'+profile.handle : url
+      const wechat = platformOf(job) === 'wechat'
+      const title = profile ? 'X 博主 · @'+profile.handle : wechat ? '公众号 · '+url : url
       return <li key={id}>
         <div className="job-body">
           <strong>{title}</strong>
@@ -49,8 +50,8 @@ export function Queue({jobs, note, refresh, read, status, backup, change, limit,
           </div>
         </div>
         <div className="job-actions">
-          {profile && state === 'blocked' && <button className="quiet" onClick={() =>
-            invoke('open_link',{url}).catch(e => status(String(e)))}>打开主页 ↗</button>}
+          {(profile || wechat) && state === 'blocked' && <button className="quiet" onClick={() =>
+            invoke('open_link',{url}).catch(e => status(String(e)))}>{wechat ? '打开原文 ↗' : '打开主页 ↗'}</button>}
           {state === 'done' && <button className="quiet" onClick={() => profile ?
             change('x',{find:'@'+profile.handle}) : read(job.snapshot_id)}>{profile ? '查看帖子' : '打开归档'}</button>}
           {(state === 'blocked' || (profile && state === 'done')) && <button className="quiet" disabled={busy}
@@ -90,11 +91,13 @@ export function Capture({change, refresh, status, close, info, enqueue, queuing,
   }
   return <Panel id="newPanel" title="新建归档" close={close} busy={busy}>
     <form id="capture" onSubmit={submit}>
-      <label htmlFor="url">作品链接、X 博主主页或 @账号</label>
+      <label htmlFor="url">公众号文章、作品链接、X 博主主页或 @账号</label>
       <input id="url" name="url" type="text" spellCheck="false" autoCapitalize="off" placeholder={paste ? '留空可直接从剪贴板入队' : 'https://… 或 @账号'}
         required={!paste} autoComplete="off" value={link} onChange={e => {setLink(e.target.value); setError('')}}/>
-      <ProfileLimit {...{limit,chooseLimit}}/>
-      <p>星藏通过 EgoLite 备份博主的近期新帖、配图和可见回复。单帖与文章交给本机 Agent 处理。</p>
+      {platformOf({url:link}) === 'wechat' ? <p>星藏通过 EgoLite 备份这篇公众号文章的正文和配图，完成后可离线阅读。</p> : <>
+        <ProfileLimit {...{limit,chooseLimit}}/>
+        <p>星藏通过 EgoLite 自动备份微信公众号文章和 X 博主的近期新帖。其他链接交给本机 Agent 处理。</p>
+      </>}
       <div className="row">
         <button id="save" type="submit" disabled={busy}>
           {queuing ? '正在入队…' : paste ? '粘贴链接并加入归档队列' : '加入归档队列'}
