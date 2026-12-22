@@ -25,6 +25,12 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&queue::enqueue(&root, url)?)?);
             return Ok(());
         }
+        [cmd, id] if cmd == "queue-wechat" => {
+            let job = queue::run_wechat(&root, id)?;
+            println!("{}", serde_json::to_string_pretty(&job)?);
+            ensure!(job.state == queue::State::Done, "公众号备份未完成");
+            return Ok(());
+        }
         [cmd] if cmd == "queue" => {
             println!("{}", serde_json::to_string_pretty(&queue::list_jobs(&root)?)?);
             return Ok(());

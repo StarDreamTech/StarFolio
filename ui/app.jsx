@@ -157,15 +157,17 @@ function App() {
   // One worker for the whole app, including while the queue is hidden.
   useEffect(() => {
     if (backup || paused || note || !updates.info.desktop) return
-    const next = jobs.find(j => j.profile && j.state === 'profile_queued')
+    const next = jobs.find(j => j.state === 'wechat_queued' || (j.profile && j.state === 'profile_queued'))
     if (!next) return
     setBackup(next)
-    invoke('run_profile_job', {id:next.id}).then(async result => {
+    const wechat = next.state === 'wechat_queued'
+    invoke(wechat ? 'run_wechat_job' : 'run_profile_job', {id:next.id}).then(async result => {
       setJobs(list => list.map(j => j.id === next.id ? result : j))
-      status('@'+next.profile.handle+' · '+(result.report || result.reason))
+      status(wechat ? result.reason || '公众号文章已归档，可离线阅读。' :
+        '@'+next.profile.handle+' · '+(result.report || result.reason))
       await refresh()
     }).catch(error => {
-      setPaused('博主备份已暂停，点击刷新状态重试。'+error)
+      setPaused('备份已暂停，点击刷新状态重试。'+error)
     }).finally(() => setBackup(null))
   }, [backup, paused, note, jobs, updates.info.desktop, refresh, status])
 
@@ -186,6 +188,7 @@ function App() {
         return
       }
       status(job.state === 'done' ? '这条链接已归档。' : job.state === 'blocked' ? '已在队列中，等确认后可重新排队。' :
+        job.state === 'wechat_queued' ? '公众号文章已在队列中，星藏会自动备份。' :
         jobs.some(j => j.id === job.id) ? '这条链接已在归档队列中。' : '已加入归档队列，等待 Agent 处理。')
     } finally {setQueuing(false)}
   }

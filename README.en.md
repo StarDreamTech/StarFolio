@@ -4,7 +4,7 @@
 
 [中文](README.md)
 
-StarFolio is an open-source, local-first reader for archiving web pages. Queue a link for a configured local Agent to verify and archive, or import a browser-saved file yourself. Preserve article text, visible comments, author/profile references, and images, then reread them with a shared site-specific stylesheet. Captures stay in your private local data directory, not in the organization repository.
+StarFolio is an open-source, local-first reader for archiving web pages. Queue a link for a configured local Agent to verify and archive, or import a browser-saved file yourself. Desktop StarFolio can also use EgoLite to save the visible body and static images from a WeChat Official Account article. Captures stay in your private local data directory, not in the organization repository.
 
 ## Install on Apple Silicon macOS 12+
 
@@ -19,7 +19,7 @@ Copy an X profile URL or @handle and select **粘贴链接并加入归档队列*
 
 ## Media bookmarks
 
-Use **新建归档 → 收藏链接** to save a link and optional title locally. Click an X, Douyin, Zhihu or Bilibili icon to filter the shelf. Click again to clear it. Combine platform filters with folders and search. Douyin and Bilibili cards display available local covers and like counts.
+Use **新建归档 → 收藏链接** to save a link and optional title locally. Click an X, WeChat, Douyin, Zhihu or Bilibili icon to filter the shelf. Click again to clear it. Combine platform filters with folders and search. Queue a WeChat article to capture its visible text and static images with EgoLite. Douyin and Bilibili cards display available local covers and like counts.
 
 Use **导入 → 选择目录** or `folio import-media <folder>` for an offline [media.json bundle](README.md#媒体收藏). The importer checks cover hashes and keeps existing snapshots and folder assignments. It never fetches videos or modifies an online collection.
 
@@ -43,7 +43,7 @@ Use the thumbnail strip or arrow keys to navigate a gallery. Click a preview to 
 
 ## Link queue
 
-The desktop app processes profile jobs. Individual posts and articles wait for a separate local Agent to verify and archive them. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
+The desktop app processes X profiles and WeChat Official Account articles in its browser queue. Individual X posts and other articles wait for a separate local Agent to verify and archive them. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
 
 ## Development
 

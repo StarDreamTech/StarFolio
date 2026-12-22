@@ -1,4 +1,4 @@
-//! One local queue. The external Agent consumes pending links and the desktop runs profile jobs.
+//! One local queue. External agents consume pending links, the desktop runs browser jobs.
 use crate::*;
 use std::io::Read;
 
@@ -7,6 +7,7 @@ use std::io::Read;
 pub enum State {
     Pending,
     ProfileQueued,
+    WechatQueued,
     Blocked,
     Done,
 }
@@ -135,6 +136,10 @@ fn source(raw: &str) -> Result<(String, String)> {
     let mut u = Url::parse(raw.trim()).context("请输入完整的 HTTP(S) 链接")?;
     public(&u)?;
     u.set_fragment(None);
+    if let Some(article) = wechat::canonical(&u) {
+        let url = article.to_string();
+        return Ok((url.clone(), url));
+    }
     if matches!(
         u.host_str(),
         Some("x.com" | "twitter.com" | "www.x.com" | "www.twitter.com" | "mobile.twitter.com")
@@ -176,6 +181,15 @@ fn read(path: &Path) -> Result<Job> {
     ensure!(data.len() <= 16 * 1024, "排队记录过大");
     let job: Job = serde_json::from_slice(&data)?;
     let (url, mut identity) = source(&job.url)?;
+    // Before 0.8, WeChat share parameters were part of the queue key.
+    // Keep old jobs readable and never turn a legacy pending job into an automatic fetch.
+    let wx = wechat::canonical(&Url::parse(&job.url)?);
+    if wx.is_some() && job.state != State::WechatQueued && digest(job.url.as_bytes()) == job.id {
+        identity = job.url.clone();
+    }
+    if job.state == State::WechatQueued {
+        ensure!(wx.is_some() && job.url == url && job.profile.is_none(), "无效的公众号任务");
+    }
     if let Some(p) = &job.profile {
         ensure!(
             profile_handle(&url).as_deref() == Some(p.handle.as_str())
@@ -207,6 +221,11 @@ pub(crate) fn enqueue_with_limit(root: &Path, raw: &str, limit: usize) -> Result
     } else {
         source(raw)?
     };
+    let parsed = Url::parse(&url)?;
+    let article = wechat::is_host(&parsed);
+    if article {
+        ensure!(wechat::canonical(&parsed).is_some(), "请复制微信公众号文章的完整链接");
+    }
     let profile = if let Some(handle) = profile_handle(&url) {
         ensure!(
             matches!(limit, 5 | 10 | 20 | 40),
@@ -224,6 +243,8 @@ pub(crate) fn enqueue_with_limit(root: &Path, raw: &str, limit: usize) -> Result
         queued_at: Utc::now().to_rfc3339(),
         state: if profile.is_some() {
             State::ProfileQueued
+        } else if article {
+            State::WechatQueued
         } else {
             State::Pending
         },
@@ -283,7 +304,11 @@ pub fn complete(root: &Path, id: &str, snapshot_id: &str) -> Result<()> {
         );
         return Ok(());
     }
-    ensure!(job.state == State::Pending, "请先让这条待办重新排队");
+    if job.state == State::WechatQueued {
+        ensure!(summary.kind == wechat::KIND && summary.missing_images == 0, "公众号归档未完成");
+    } else {
+        ensure!(job.state == State::Pending, "请先让这条待办重新排队");
+    }
     job.state = State::Done;
     job.snapshot_id = Some(snapshot_id.into());
     atomic(&path, &serde_json::to_vec(&job)?)
@@ -312,7 +337,7 @@ pub fn retry(root: &Path, id: &str) -> Result<()> {
 pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> Result<()> {
     let path = path(root, id)?;
     let mut job = read(&path)?;
-    if matches!(job.state, State::Pending | State::ProfileQueued) {
+    if matches!(job.state, State::Pending | State::ProfileQueued | State::WechatQueued) {
         return Ok(());
     }
     ensure!(
@@ -330,6 +355,8 @@ pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> R
         job.queued_at = Utc::now().to_rfc3339();
         job.report = None;
         State::ProfileQueued
+    } else if wechat::canonical(&Url::parse(&job.url)?).is_some_and(|u| u.as_str() == job.url) {
+        State::WechatQueued
     } else {
         State::Pending
     };
@@ -338,6 +365,34 @@ pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> R
 }
 
 // The OS releases this lock on exit. A killed worker leaves the queued task resumable.
+fn browser_lock(root: &Path) -> Result<fs::File> {
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(directory(root).join("profiles.lock"))?;
+    lock.try_lock().context("另一项备份正在运行")?;
+    Ok(lock)
+}
+
+pub fn run_wechat(root: &Path, id: &str) -> Result<Job> {
+    let path = path(root, id)?;
+    let _lock = browser_lock(root)?;
+    let mut job = read(&path)?;
+    ensure!(job.state == State::WechatQueued, "没有待备份的公众号文章");
+    match capture(root, &job.url) {
+        Ok(s) => {
+            complete(root, id, &s.id)?;
+            read(&path)
+        }
+        Err(e) => {
+            job.state = State::Blocked;
+            job.reason = Some(e.to_string().chars().take(300).collect());
+            atomic(&path, &serde_json::to_vec(&job)?)?;
+            Ok(job)
+        }
+    }
+}
+
 #[cfg(any(test, feature = "app"))]
 pub(crate) fn run_profile(
     root: &Path,
@@ -345,11 +400,7 @@ pub(crate) fn run_profile(
     backup: impl FnOnce(&Path, &str, usize) -> Result<String>,
 ) -> Result<Job> {
     let path = path(root, id)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(directory(root).join("profiles.lock"))?;
-    lock.try_lock().context("另一项博主备份正在运行")?;
+    let _lock = browser_lock(root)?;
     let mut job = read(&path)?;
     let p = job.profile.as_ref().context("非博主任务")?;
     ensure!(job.state == State::ProfileQueued, "任务已处理");
@@ -522,5 +573,36 @@ mod tests {
         assert_eq!(done.snapshot_id.as_deref(), Some(right.id.as_str()));
         assert!(retry(&root, &job.id).is_err());
         assert_eq!(list_jobs(&root).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn wechat_links_canonicalize_retry_and_complete_only_with_matching_capture() -> Result<()> {
+        let t=tempfile::tempdir()?;
+        let root=t.path();
+        let url="https://mp.weixin.qq.com/s/article_123?scene=23&subscene=4";
+        let job=enqueue(root,url)?;
+        assert_eq!(job.state,State::WechatQueued);
+        assert_eq!(job.url,"https://mp.weixin.qq.com/s/article_123");
+        assert_eq!(enqueue(root,"https://mp.weixin.qq.com/s/article_123?from=timeline")?.id,job.id);
+        let legacy="https://mp.weixin.qq.com/s/article_123?scene=old";
+        let legacy_id=digest(legacy.as_bytes());
+        let old=serde_json::json!({"id":legacy_id,"url":legacy,"queued_at":job.queued_at,"state":"pending"});
+        create_dir(&root.join("archive-queue"))?;
+        fs::write(path(root,&legacy_id)?,serde_json::to_vec(&old)?)?;
+        assert!(list_jobs(root)?.iter().any(|j|j.id==legacy_id&&j.state==State::Pending));
+        let mut failed=serde_json::to_value(&job)?;
+        failed["state"]="blocked".into();
+        failed["reason"]="等待网页加载".into();
+        fs::write(path(root,&job.id)?,serde_json::to_vec(&failed)?)?;
+        retry(root,&job.id)?;
+        assert_eq!(list_jobs(root)?.iter().find(|j|j.id==job.id).unwrap().state,State::WechatQueued);
+        let raw=r#"<header><span id="activity-name">Article</span><span id="js_name">Writer</span><span id="publish_time">2026年12月22日 14:13</span></header><div id="js_content"><h2>Section</h2><p>Visible copy</p><table><tr><th>Key</th><td>Value</td></tr></table></div>"#;
+        let wrong=import(root,"https://mp.weixin.qq.com/s/other",raw)?;
+        assert!(complete(root,&job.id,&wrong.id).is_err());
+        let good=import(root,&job.url,raw)?;
+        assert_eq!(good.kind,wechat::KIND);
+        complete(root,&job.id,&good.id)?;
+        assert_eq!(enqueue(root,&job.url)?.snapshot_id,Some(good.id));
+        Ok(())
     }
 }

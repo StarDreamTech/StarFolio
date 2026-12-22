@@ -277,6 +277,7 @@ button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969c
 .platform svg{width:17px;height:17px}
 .platform.douyin svg{filter:drop-shadow(-1px 0 #24dadd) drop-shadow(1px 0 #ff477a)}
 .platform.zhihu svg{color:#3887ef}
+.platform.wechat svg{color:#09af5b}
 .platform.bilibili svg{color:#ed6496}
 .platform[aria-pressed=true]{background:var(--focus);border-color:var(--accent);color:var(--accent)}
 .platform[aria-pressed=true] span{color:inherit}
@@ -314,11 +315,12 @@ button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969c
 }
 #capture label{display:block;margin:10px 0 5px}
 @media(max-width:690px){
-  .platforms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .platforms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
   .platforms .platform{font-size:12px;gap:4px;padding:9px 2px}
   #items.media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
 @media(max-width:470px){
   .platform span{display:none}
+  .platforms .platform{flex-direction:column;gap:3px}
   .media-grid .card strong,.media-grid .by,.media-grid .stats{margin-inline:9px}
 }
