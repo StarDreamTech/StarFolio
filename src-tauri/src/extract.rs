@@ -270,6 +270,23 @@ pub fn generic(html: &str, base: &Url, image: &mut ImageFn) -> Result<(String, V
         .and_then(|e| e.value().attr("content"))
         .map(String::from)
         .or_else(|| select_text(main, "[rel=author], [itemprop=author], .byline"));
+    let published = doc
+        .select(&sel(
+            "meta[property='article:published_time'], meta[name='publish_date'], meta[name='date']",
+        ))
+        .next()
+        .and_then(|e| e.value().attr("content"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| {
+            main.select(&sel("time[datetime]"))
+                .next()
+                .and_then(|e| e.value().attr("datetime"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        });
     let a = author_link(main, "a[rel=author]");
     let mut out = vec![Entry {
         number: 1,
@@ -279,6 +296,7 @@ pub fn generic(html: &str, base: &Url, image: &mut ImageFn) -> Result<(String, V
         profile: a
             .and_then(|e| link(base, e.value().attr("href")?))
             .map(Into::into),
+        date: published,
         html: children(main, base, image, true, false, 0),
         ..Default::default()
     }];

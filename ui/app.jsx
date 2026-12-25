@@ -6,6 +6,7 @@ import { Reader } from './reader'
 import { Settings, useUpdates } from './settings'
 import { Capture, Queue, Imports } from './imports'
 import { emptyFolders, folderOptions, FolderPanel, unfiled } from './folders'
+import { LockScreen } from './lock'
 
 function prefersChinese(language) {
   return language === 'zh-Hans' || (language === 'system' && /^zh(?:-|$)/i.test(navigator.language))
@@ -38,6 +39,13 @@ function App() {
     return ['zh-Hans','original'].includes(saved) ? saved : 'system'
   })
   const [message, setMessage] = useState('')
+  const [lockReady, setLockReady] = useState(false)
+  const [lockEnabled, setLockEnabled] = useState(false)
+  const [locked, setLocked] = useState(false)
+  const [autoLock, setAutoLockState] = useState(() => {
+    const saved = preference('autoLock')
+    return ['0','1','5','15','blur'].includes(saved) ? saved : '5'
+  })
   const updates = useUpdates(show)
   const search = useRef(null)
   const scroll = useRef(0)
@@ -128,11 +136,55 @@ function App() {
     try {localStorage.setItem('starfolio.' + key, value)}
     catch {status('已应用偏好，但本机无法保存设置。')}
   }
+  const setAutoLock = useCallback(value => {
+    setAutoLockState(value)
+    try {localStorage.setItem('starfolio.autoLock', value)} catch {}
+  }, [])
+  const lockNow = useCallback(() => {
+    if (!lockEnabled) return
+    show(null)
+    editFolder(null)
+    setLocked(true)
+  }, [lockEnabled])
+  useEffect(() => {
+    invoke('lock_status').then(enabled => {
+      setLockEnabled(!!enabled)
+      setLocked(!!enabled)
+      setLockReady(true)
+    }).catch(() => {
+      setLockEnabled(false)
+      setLocked(false)
+      setLockReady(true)
+    })
+  }, [])
+  useEffect(() => {
+    if (!lockEnabled || locked || autoLock === '0') return
+    if (autoLock === 'blur') {
+      const onBlur = () => lockNow()
+      const onHide = () => {if (document.hidden) lockNow()}
+      window.addEventListener('blur', onBlur)
+      document.addEventListener('visibilitychange', onHide)
+      return () => {
+        window.removeEventListener('blur', onBlur)
+        document.removeEventListener('visibilitychange', onHide)
+      }
+    }
+    const ms = Number(autoLock) * 60 * 1000
+    if (!ms) return
+    let id = setTimeout(lockNow, ms)
+    const bump = () => {clearTimeout(id); id = setTimeout(lockNow, ms)}
+    for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, bump, {passive:true})
+    return () => {
+      clearTimeout(id)
+      for (const ev of ['pointerdown', 'keydown', 'wheel']) window.removeEventListener(ev, bump)
+    }
+  }, [lockEnabled, locked, autoLock, lockNow])
   useEffect(() => {refresh()}, [refresh])
   useEffect(() => {
-    function focus() {if (!article) refresh()}
+    function focus() {if (!article && !locked) refresh()}
     function shortcuts(e) {
-      if (document.querySelector('dialog[open]') || !(e.metaKey || e.ctrlKey)) return
+      if (locked || document.querySelector('dialog[open]') || !(e.metaKey || e.ctrlKey)) return
+      if (e.key.toLowerCase() === 'l' && lockEnabled) {e.preventDefault(); lockNow(); return}
       if (e.key === ',') {e.preventDefault(); show('settings')}
       if (e.key.toLowerCase() === 'k' && !article) {
         e.preventDefault()
@@ -146,7 +198,7 @@ function App() {
       window.removeEventListener('focus', focus)
       document.removeEventListener('keydown', shortcuts)
     }
-  }, [refresh, article, view.section])
+  }, [refresh, article, view.section, locked, lockEnabled, lockNow])
 
   function chooseLimit(value) {
     setLimit(value)
@@ -157,13 +209,15 @@ function App() {
   // One worker for the whole app, including while the queue is hidden.
   useEffect(() => {
     if (backup || paused || note || !updates.info.desktop) return
-    const next = jobs.find(j => j.state === 'wechat_queued' || (j.profile && j.state === 'profile_queued'))
+    const next = jobs.find(j => j.state === 'wechat_queued' || j.state === 'douyin_queued' || (j.profile && j.state === 'profile_queued'))
     if (!next) return
     setBackup(next)
     const wechat = next.state === 'wechat_queued'
-    invoke(wechat ? 'run_wechat_job' : 'run_profile_job', {id:next.id}).then(async result => {
+    const douyin = next.state === 'douyin_queued'
+    invoke(wechat ? 'run_wechat_job' : douyin ? 'run_douyin_job' : 'run_profile_job', {id:next.id}).then(async result => {
       setJobs(list => list.map(j => j.id === next.id ? result : j))
       status(wechat ? result.reason || '公众号文章已归档，可离线阅读。' :
+        douyin ? result.reason || '抖音图文已归档，可离线阅读。' :
         '@'+next.profile.handle+' · '+(result.report || result.reason))
       await refresh()
     }).catch(error => {
@@ -189,12 +243,16 @@ function App() {
       }
       status(job.state === 'done' ? '这条链接已归档。' : job.state === 'blocked' ? '已在队列中，等确认后可重新排队。' :
         job.state === 'wechat_queued' ? '公众号文章已在队列中，星藏会自动备份。' :
+        job.state === 'douyin_queued' ? '抖音图文已在队列中，星藏会自动备份。' :
         jobs.some(j => j.id === job.id) ? '这条链接已在归档队列中。' : '已加入归档队列，等待 Agent 处理。')
     } finally {setQueuing(false)}
   }
   const actions = {close, refresh, status, change, read, info:updates.info, enqueue, queuing, limit, chooseLimit}
+  if (!lockReady) return <div id="lockScreen"/>
+  if (locked) return <LockScreen onUnlock={() => setLocked(false)}/>
   return <>
     <Shelf hidden={!!article} {...{catalog, view, setView, result, read, displayTime, chinese, change, search, folders, folderList, editFolder}}
+      onLock={lockEnabled ? lockNow : null}
       paste={updates.info.desktop !== false && (() => enqueue().catch(e => status(String(e))))} queuing={queuing}
       pending={jobs.filter(j => j.state !== 'done').length} panel={show} version={updates.hint}>
       <Queue {...{jobs,backup,change,read,status,limit,chooseLimit}} note={note || paused}
@@ -204,7 +262,8 @@ function App() {
       {...{article, catalog, read, back, refresh, displayTime, busy, status, folders, editFolder}}/>}
     {folderPanel && <FolderPanel initial={folderPanel} folders={folders} options={folderList}
       apply={applyFolder} close={() => editFolder(null)}/>}
-    {panel === 'settings' && <Settings {...{updates, backup, path, language, zone, save, status, close}}/>}
+    {panel === 'settings' && <Settings {...{updates, backup, path, language, zone, save, status, close, lockEnabled, autoLock, setAutoLock}}
+      onLockChange={enabled => {setLockEnabled(enabled); if (!enabled) setLocked(false)}}/>}
     {panel === 'new' && <Capture {...actions}/>}
     {panel === 'imports' && <Imports {...actions}/>}
     <div role="status" aria-live="polite" id="status">{message}</div>

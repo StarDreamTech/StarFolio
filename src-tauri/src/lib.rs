@@ -1,6 +1,9 @@
 pub mod ai;
 pub mod avatars;
 mod browser;
+mod douyin;
+pub mod lock;
+mod web;
 mod wechat;
 #[cfg(all(target_os = "macos", any(feature = "app", test)))]
 #[cfg_attr(not(feature = "app"), allow(dead_code))]
@@ -315,10 +318,13 @@ fn make(
     public(&u)?;
     u.set_fragment(None);
     let is_wechat = wechat::is_host(&u);
+    let is_douyin = douyin::is_supported(&u);
     if is_wechat {
         u = wechat::canonical(&u).context("请粘贴微信公众号文章的 /s/ 链接")?;
+    } else if is_douyin {
+        u = douyin::canonical(&u).context("请粘贴抖音图文链接或分享短链")?;
     }
-    let raw = if is_wechat { u.as_str().to_owned() } else { raw.to_owned() };
+    let raw = if is_wechat || is_douyin { u.as_str().to_owned() } else { raw.to_owned() };
     let mut stable = data
         .filter(|x| x.trim_start().starts_with('{'))
         .and_then(|d| {
@@ -346,6 +352,8 @@ fn make(
         });
     if is_wechat {
         stable = Some(digest(format!("wechat-v1|{u}").as_bytes()));
+    } else if is_douyin && u.host_str() == Some("www.douyin.com") {
+        stable = Some(digest(format!("douyin-note-v1|{u}").as_bytes()));
     }
     if let Some(id) = &stable {
         let p = folder(root, id)?;
@@ -399,6 +407,27 @@ fn make(
         }
         audit.stages.push("wechat_article".into());
         (wechat::KIND, title, entries, vec![], None)
+    } else if is_douyin {
+        let live;
+        let html = match data {
+            Some(html) => html,
+            None => {
+                let (resolved, fetched) = douyin::fetch(&u)?;
+                u = resolved;
+                let note_id = digest(format!("douyin-note-v1|{u}").as_bytes());
+                let p = folder(root, &note_id)?;
+                if p.is_dir() {
+                    verify(root, &note_id)?;
+                    return Ok(serde_json::from_slice(&fs::read(p.join("summary.json"))?)?);
+                }
+                stable = Some(note_id);
+                live = fetched;
+                &live
+            }
+        };
+        let (title, entries) = douyin::article(html, &u, &mut grab)?;
+        audit.stages.push("douyin_note".into());
+        (douyin::KIND, title, entries, vec![], None)
     } else if let Some(data) = data {
         if data.trim_start().starts_with('{') {
             let v: serde_json::Value = serde_json::from_str(data)?;
@@ -455,18 +484,58 @@ fn make(
         let (t, e, m, w) = discussion::read(&net, &u, id, &mut grab)?;
         ("Discourse", t, e, m, w)
     } else {
-        let r = net.get(u.clone(), 8 << 20)?;
-        ensure!(r.mime.contains("html"), "该链接不是 HTML 文章");
-        u = r.url;
-        let html = std::str::from_utf8(&r.bytes).context("当前只支持 UTF-8 网页")?;
-        let (t, e) = ai::extract_page(
-            model.as_ref().map(|m| m as &dyn ai::Judge),
-            html,
-            &u,
-            &mut grab,
-            &mut audit,
-        )?;
-        ("HTML", t, e, vec![], None)
+        let direct = net.get(u.clone(), 8 << 20).and_then(|r| {
+            ensure!(r.mime.contains("html"), "该链接不是 HTML 文章");
+            let html = std::str::from_utf8(&r.bytes)
+                .context("当前只支持 UTF-8 网页")?
+                .to_owned();
+            Ok((r.url, html))
+        });
+        let fetched = match direct {
+            Ok((resolved, html)) => {
+                match ai::extract_page(
+                    model.as_ref().map(|m| m as &dyn ai::Judge),
+                    &html,
+                    &resolved,
+                    &mut grab,
+                    &mut audit,
+                ) {
+                    Ok((t, e)) => {
+                        u = resolved;
+                        Ok(("HTML", t, e))
+                    }
+                    Err(err) if browser::executable().is_some() => {
+                        let (bu, bhtml) = web::fetch(&u).map_err(|_| err)?;
+                        u = bu;
+                        let (t, e) = ai::extract_page(
+                            model.as_ref().map(|m| m as &dyn ai::Judge),
+                            &bhtml,
+                            &u,
+                            &mut grab,
+                            &mut audit,
+                        )?;
+                        audit.stages.push("browser_web".into());
+                        Ok(("HTML · 浏览器", t, e))
+                    }
+                    Err(err) => Err(err),
+                }
+            }
+            Err(err) if browser::executable().is_some() => {
+                let (bu, bhtml) = web::fetch(&u).map_err(|be| anyhow::anyhow!("{err}；浏览器读取也未成功：{be}"))?;
+                u = bu;
+                let (t, e) = ai::extract_page(
+                    model.as_ref().map(|m| m as &dyn ai::Judge),
+                    &bhtml,
+                    &u,
+                    &mut grab,
+                    &mut audit,
+                )?;
+                audit.stages.push("browser_web".into());
+                Ok(("HTML · 浏览器", t, e))
+            }
+            Err(err) => Err(err),
+        }?;
+        (fetched.0, fetched.1, fetched.2, vec![], None)
     };
     avatars::capture(root, &mut entries, cache.is_none().then_some(&net));
     for e in &mut entries {
@@ -553,6 +622,8 @@ fn folder(root: &Path, id: &str) -> Result<PathBuf> {
 fn category(kind: &str) -> &'static str {
     if kind == wechat::KIND {
         "公众号文章"
+    } else if kind == douyin::KIND {
+        "抖音图文"
     } else if kind.starts_with("Discourse") {
         "论坛讨论"
     } else if kind.starts_with("X ·") {
@@ -665,7 +736,7 @@ fn article(c: &Capture, app_times: bool, translated: bool) -> String {
     } else {
         format!("<a href=\"{}\">原文</a> · ", esc(&s.url))
     };
-    let count = if s.media.is_some() || s.kind == wechat::KIND {
+    let count = if s.media.is_some() || s.kind == wechat::KIND || s.kind == douyin::KIND {
         esc(&s.kind)
     } else if s.kind == local_media::LOCAL_IMAGE {
         "图片收藏".into()

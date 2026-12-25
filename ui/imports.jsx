@@ -14,9 +14,9 @@ function ProfileLimit({limit,chooseLimit,id='batchSize'}) {
 
 export function Queue({jobs, note, refresh, read, status, backup, change, limit, chooseLimit}) {
   const [busy, setBusy] = useState(false)
-  const pending = jobs.filter(j => ['pending','profile_queued','wechat_queued'].includes(j.state)).length
+  const pending = jobs.filter(j => ['pending','profile_queued','wechat_queued','douyin_queued'].includes(j.state)).length
   const blocked = jobs.filter(j => j.state === 'blocked').length
-  const labels = {pending:'待处理', profile_queued:'等待备份', wechat_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
+  const labels = {pending:'待处理', profile_queued:'等待备份', wechat_queued:'等待备份', douyin_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
   async function retry(job) {
     setBusy(true)
     try {
@@ -39,7 +39,8 @@ export function Queue({jobs, note, refresh, read, status, backup, change, limit,
       const {profile, state, id, url} = job
       const running = backup?.id === id
       const wechat = platformOf(job) === 'wechat'
-      const title = profile ? 'X 博主 · @'+profile.handle : wechat ? '公众号 · '+url : url
+      const douyin = platformOf(job) === 'douyin'
+      const title = profile ? 'X 博主 · @'+profile.handle : wechat ? '公众号 · '+url : douyin ? '抖音图文 · '+url : url
       return <li key={id}>
         <div className="job-body">
           <strong>{title}</strong>
@@ -50,8 +51,8 @@ export function Queue({jobs, note, refresh, read, status, backup, change, limit,
           </div>
         </div>
         <div className="job-actions">
-          {(profile || wechat) && state === 'blocked' && <button className="quiet" onClick={() =>
-            invoke('open_link',{url}).catch(e => status(String(e)))}>{wechat ? '打开原文 ↗' : '打开主页 ↗'}</button>}
+          {(profile || wechat || douyin) && state === 'blocked' && <button className="quiet" onClick={() =>
+            invoke('open_link',{url}).catch(e => status(String(e)))}>{(wechat || douyin) ? '打开原文 ↗' : '打开主页 ↗'}</button>}
           {state === 'done' && <button className="quiet" onClick={() => profile ?
             change('x',{find:'@'+profile.handle}) : read(job.snapshot_id)}>{profile ? '查看帖子' : '打开归档'}</button>}
           {(state === 'blocked' || (profile && state === 'done')) && <button className="quiet" disabled={busy}

@@ -10,7 +10,7 @@ const framePage = `<!doctype html><html lang="zh-CN"><head>
 
 // The frame and app-owned previews share one scrolling container. Measuring
 // slots only on reflow keeps controls aligned without tracking scroll events.
-function layoutArticle(doc) {
+function layoutArticle(doc, onLinks) {
   const frame = doc.defaultView.frameElement
   const viewport = frame.parentElement.parentElement
   const slots = new Map()
@@ -28,6 +28,22 @@ function layoutArticle(doc) {
       el.style.left = rect.left + 'px'
       el.style.top = rect.top + 'px'
       el.style.width = rect.width + 'px'
+    }
+    if (onLinks) {
+      const next = []
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const href = a.getAttribute('href') || ''
+        if (!/^https?:\/\//i.test(href) && !/^#p\d+$/.test(href)) continue
+        const label = (a.textContent || href).trim()
+        const rects = a.getClientRects?.()
+        const list = rects?.length ? [...rects] : [a.getBoundingClientRect()]
+        for (const r of list) {
+          if (r.width >= 2 && r.height >= 2) {
+            next.push({href, label, left: r.left, top: r.top, width: r.width, height: r.height})
+          }
+        }
+      }
+      onLinks(next)
     }
   }
   let scheduled = 0
@@ -63,6 +79,11 @@ function layoutArticle(doc) {
 function Article({article, displayTime, status}) {
   const [doc, setDoc] = useState(null)
   const [albums, setAlbums] = useState([])
+  const [links, setLinks] = useState([])
+  function openHref(href) {
+    if (/^#p\d+$/.test(href)) doc?.getElementById(href.slice(1))?.scrollIntoView()
+    else if (/^https?:\/\//i.test(href)) invoke('open_link', {url:href}).catch(e => status('无法打开链接：' + e, true))
+  }
   useLayoutEffect(() => {
     if (!doc) return
     const root = doc.querySelector('main')
@@ -91,7 +112,7 @@ function Article({article, displayTime, status}) {
       return cache.get(key)
     }
     const groups = groupImages(root)
-    const positioning = layoutArticle(doc)
+    const positioning = layoutArticle(doc, setLinks)
     setAlbums(groups.map((group, key) => ({...group, key, load, layout:positioning.layout})))
     let stopped = false
     const observer = new IntersectionObserver(entries => {
@@ -130,6 +151,10 @@ function Article({article, displayTime, status}) {
         if (next?.querySelector('main')) setDoc(next)
       }}/>
     {albums.map(({key, ...group}) => <Gallery key={key} {...group}/>)}
+    {links.map((item, idx) => <a key={idx + ':' + item.href} className="frame-link" href={item.href}
+      title={item.href} aria-label={item.label}
+      style={{left:item.left+'px', top:item.top+'px', width:item.width+'px', height:item.height+'px'}}
+      onClick={e => {e.preventDefault(); openHref(item.href)}}/>)}
   </div></div>
 }
 

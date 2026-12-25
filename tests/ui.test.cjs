@@ -41,6 +41,7 @@ async function boot(t, {rows = [row(1)], info = {}, storage = {}, language = 'en
     if (handlers[cmd]) return handlers[cmd](args)
     switch (cmd) {
       case 'app_info': return {version:'1.0.0', update_supported:true, ...info}
+      case 'lock_status': return false
       case 'catalog': return ['/synthetic',rows.slice()]
       case 'folders': return {names:{}, articles:{}}
       case 'archive_queue': return []
@@ -394,7 +395,7 @@ test('updates require opt-in and explicit install, handle failure and allow retr
     check_update:() => '1.1.0',
     install_update:() => new Promise((resolve,reject) => {fail = reject})
   }})
-  assert.deepEqual(a.calls.map(c => c.cmd).sort(),['app_info','archive_queue','catalog','folders'])
+  assert.deepEqual(a.calls.map(c => c.cmd).sort(),['app_info','archive_queue','catalog','folders','lock_status'])
   await a.click('aboutBtn')
   assert.equal(a.$('appVersion').textContent,'版本 1.0.0')
   await a.click('githubBtn')
@@ -754,4 +755,32 @@ test('a failed paste leaves manual input available and never overrides typed lin
   assert.ok(!b.$('pasteQueue'))
   await b.click('addBtn')
   assert.equal(b.$('save').textContent,'加入归档队列')
+})
+
+test('app lock hides shelf on startup, unlocks with valid password and supports quick lock', async t => {
+  let enabled = true
+  const a = await boot(t, {handlers: {
+    lock_status: () => enabled,
+    unlock_app: ({password}) => password === 'secret2026',
+    disable_lock_password: ({current}) => {
+      if (current !== 'secret2026') throw Error('当前密码不正确')
+      enabled = false
+    }
+  }})
+  // Locked on startup: shelf must not be rendered at all
+  assert.ok(a.$('lockScreen'))
+  assert.ok(!a.$('library'))
+  await a.set('unlockPassword', 'wrong')
+  await a.click('unlockBtn')
+  assert.match(a.d.querySelector('.lock-error').textContent, /不正确/)
+  assert.ok(!a.$('library'))
+  await a.set('unlockPassword', 'secret2026')
+  await a.click('unlockBtn')
+  assert.ok(!a.$('lockScreen'))
+  assert.ok(a.$('library'))
+  assert.ok(a.$('quickLockBtn'))
+  // Quick lock immediately hides shelf again
+  await a.click('quickLockBtn')
+  assert.ok(a.$('lockScreen'))
+  assert.ok(!a.$('library'))
 })

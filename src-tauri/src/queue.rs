@@ -8,6 +8,7 @@ pub enum State {
     Pending,
     ProfileQueued,
     WechatQueued,
+    DouyinQueued,
     Blocked,
     Done,
 }
@@ -140,6 +141,10 @@ fn source(raw: &str) -> Result<(String, String)> {
         let url = article.to_string();
         return Ok((url.clone(), url));
     }
+    if let Some(note) = douyin::canonical(&u) {
+        let url = note.to_string();
+        return Ok((url.clone(), url));
+    }
     if matches!(
         u.host_str(),
         Some("x.com" | "twitter.com" | "www.x.com" | "www.twitter.com" | "mobile.twitter.com")
@@ -190,6 +195,10 @@ fn read(path: &Path) -> Result<Job> {
     if job.state == State::WechatQueued {
         ensure!(wx.is_some() && job.url == url && job.profile.is_none(), "无效的公众号任务");
     }
+    let dy = douyin::canonical(&Url::parse(&job.url)?);
+    if job.state == State::DouyinQueued {
+        ensure!(dy.is_some() && job.url == url && job.profile.is_none(), "无效的抖音图文任务");
+    }
     if let Some(p) = &job.profile {
         ensure!(
             profile_handle(&url).as_deref() == Some(p.handle.as_str())
@@ -226,6 +235,7 @@ pub(crate) fn enqueue_with_limit(root: &Path, raw: &str, limit: usize) -> Result
     if article {
         ensure!(wechat::canonical(&parsed).is_some(), "请复制微信公众号文章的完整链接");
     }
+    let dy_note = douyin::canonical(&parsed).is_some();
     let profile = if let Some(handle) = profile_handle(&url) {
         ensure!(
             matches!(limit, 5 | 10 | 20 | 40),
@@ -245,6 +255,8 @@ pub(crate) fn enqueue_with_limit(root: &Path, raw: &str, limit: usize) -> Result
             State::ProfileQueued
         } else if article {
             State::WechatQueued
+        } else if dy_note {
+            State::DouyinQueued
         } else {
             State::Pending
         },
@@ -292,10 +304,12 @@ pub fn complete(root: &Path, id: &str, snapshot_id: &str) -> Result<()> {
     ensure!(job.profile.is_none(), "博主任务由星藏桌面版处理");
     let summary: Summary =
         serde_json::from_slice(&fs::read(folder(root, snapshot_id)?.join("summary.json"))?)?;
-    ensure!(
-        source(&job.url)?.1 == source(&summary.url)?.1,
-        "归档不是这条待办的来源"
-    );
+    let same_source = source(&job.url)?.1 == source(&summary.url)?.1
+        || (job.state == State::DouyinQueued
+            && summary.kind == douyin::KIND
+            && douyin::canonical(&Url::parse(&job.url)?).is_some()
+            && douyin::canonical(&Url::parse(&summary.url)?).is_some());
+    ensure!(same_source, "归档不是这条待办的来源");
     verify(root, snapshot_id)?;
     if job.state == State::Done {
         ensure!(
@@ -306,6 +320,8 @@ pub fn complete(root: &Path, id: &str, snapshot_id: &str) -> Result<()> {
     }
     if job.state == State::WechatQueued {
         ensure!(summary.kind == wechat::KIND && summary.missing_images == 0, "公众号归档未完成");
+    } else if job.state == State::DouyinQueued {
+        ensure!(summary.kind == douyin::KIND, "抖音图文归档未完成");
     } else {
         ensure!(job.state == State::Pending, "请先让这条待办重新排队");
     }
@@ -337,7 +353,10 @@ pub fn retry(root: &Path, id: &str) -> Result<()> {
 pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> Result<()> {
     let path = path(root, id)?;
     let mut job = read(&path)?;
-    if matches!(job.state, State::Pending | State::ProfileQueued | State::WechatQueued) {
+    if matches!(
+        job.state,
+        State::Pending | State::ProfileQueued | State::WechatQueued | State::DouyinQueued
+    ) {
         return Ok(());
     }
     ensure!(
@@ -357,6 +376,8 @@ pub(crate) fn retry_with_limit(root: &Path, id: &str, limit: Option<usize>) -> R
         State::ProfileQueued
     } else if wechat::canonical(&Url::parse(&job.url)?).is_some_and(|u| u.as_str() == job.url) {
         State::WechatQueued
+    } else if douyin::canonical(&Url::parse(&job.url)?).is_some_and(|u| u.as_str() == job.url) {
+        State::DouyinQueued
     } else {
         State::Pending
     };
@@ -379,6 +400,25 @@ pub fn run_wechat(root: &Path, id: &str) -> Result<Job> {
     let _lock = browser_lock(root)?;
     let mut job = read(&path)?;
     ensure!(job.state == State::WechatQueued, "没有待备份的公众号文章");
+    match capture(root, &job.url) {
+        Ok(s) => {
+            complete(root, id, &s.id)?;
+            read(&path)
+        }
+        Err(e) => {
+            job.state = State::Blocked;
+            job.reason = Some(e.to_string().chars().take(300).collect());
+            atomic(&path, &serde_json::to_vec(&job)?)?;
+            Ok(job)
+        }
+    }
+}
+
+pub fn run_douyin(root: &Path, id: &str) -> Result<Job> {
+    let path = path(root, id)?;
+    let _lock = browser_lock(root)?;
+    let mut job = read(&path)?;
+    ensure!(job.state == State::DouyinQueued, "没有待备份的抖音图文");
     match capture(root, &job.url) {
         Ok(s) => {
             complete(root, id, &s.id)?;
@@ -603,6 +643,34 @@ mod tests {
         assert_eq!(good.kind,wechat::KIND);
         complete(root,&job.id,&good.id)?;
         assert_eq!(enqueue(root,&job.url)?.snapshot_id,Some(good.id));
+        Ok(())
+    }
+
+    #[test]
+    fn douyin_share_and_note_links_queue_retry_and_complete() -> Result<()> {
+        let t = tempfile::tempdir()?;
+        let root = t.path();
+        let share = "5.30 复制打开抖音，看看【Byron的图文作品】我曾一直以为变形记是一部荒诞小说。 https://v.douyin.com/UdG4Qdf8BdA/ :8pm kpq:/";
+        let extracted = shared_link(share)?;
+        assert_eq!(extracted, "https://v.douyin.com/UdG4Qdf8BdA/");
+        let job = enqueue(root, extracted)?;
+        assert_eq!(job.state, State::DouyinQueued);
+        assert_eq!(job.url, "https://v.douyin.com/UdG4Qdf8BdA/");
+        let mut failed = serde_json::to_value(&job)?;
+        failed["state"] = "blocked".into();
+        failed["reason"] = "等待网页加载".into();
+        fs::write(path(root, &job.id)?, serde_json::to_vec(&failed)?)?;
+        retry(root, &job.id)?;
+        assert_eq!(
+            list_jobs(root)?.iter().find(|j| j.id == job.id).unwrap().state,
+            State::DouyinQueued
+        );
+        let raw = r#"<header><span id="dy_title">变形记读后感</span><span id="dy_author">Byron</span><span id="dy_published">2026-12-24 17:19:13</span></header><div id="dy_content"><p>我曾一直以为变形记是一部荒诞小说。</p></div>"#;
+        let good = import(root, "https://www.douyin.com/note/7722797637762612938", raw)?;
+        assert_eq!(good.kind, douyin::KIND);
+        assert_eq!(good.category, "抖音图文");
+        complete(root, &job.id, &good.id)?;
+        assert_eq!(enqueue(root, extracted)?.snapshot_id, Some(good.id));
         Ok(())
     }
 }

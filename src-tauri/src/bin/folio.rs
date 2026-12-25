@@ -31,6 +31,12 @@ fn main() -> Result<()> {
             ensure!(job.state == queue::State::Done, "公众号备份未完成");
             return Ok(());
         }
+        [cmd, id] if cmd == "queue-douyin" => {
+            let job = queue::run_douyin(&root, id)?;
+            println!("{}", serde_json::to_string_pretty(&job)?);
+            ensure!(job.state == queue::State::Done, "抖音图文备份未完成");
+            return Ok(());
+        }
         [cmd] if cmd == "queue" => {
             println!("{}", serde_json::to_string_pretty(&queue::list_jobs(&root)?)?);
             return Ok(());

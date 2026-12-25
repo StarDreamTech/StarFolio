@@ -127,7 +127,7 @@ function groups(rows, key) {
   return [...map.values()].sort((a,b) => b.n - a.n)
 }
 
-function Sidebar({catalog, view, change, pending, version, settings, folderList, editFolder}) {
+function Sidebar({catalog, view, change, pending, version, settings, folderList, editFolder, onLock}) {
   const x = catalog.filter(isX)
   const {section} = view
   const authors = groups(x, 'author')
@@ -157,6 +157,7 @@ function Sidebar({catalog, view, change, pending, version, settings, folderList,
       <h3>分类</h3><div id="categories">{groups(catalog,'category').map(c => group(c,false))}</div>
     </div>
     <footer>
+      {onLock && <button id="quickLockBtn" title="立即锁屏 (⌘L)" onClick={onLock}><Icon name="lock"/>锁定<span>⌘L</span></button>}
       <button id="aboutBtn" title="设置 (⌘,)" onClick={settings}><Icon name="gear"/>设置<span id="versionHint">{version}</span></button>
       <small className="local">仅存本机</small>
     </footer>
@@ -164,7 +165,7 @@ function Sidebar({catalog, view, change, pending, version, settings, folderList,
 }
 
 export function Shelf({hidden, catalog, view, setView, result, read, displayTime, chinese, change,
-                       search, panel, version, pending, children, folders, folderList, editFolder, paste, queuing}) {
+                       search, panel, version, pending, children, folders, folderList, editFolder, paste, queuing, onLock}) {
   const {rows, options, page, pages} = result
   const {section, sort} = view
   const platform = platforms[section]
@@ -201,7 +202,7 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
     window.scrollTo(0,0)
   }
   return <main id="library" hidden={hidden}>
-    <Sidebar {...{catalog, view, change, version, pending, folderList, editFolder}} settings={() => panel('settings')}/>
+    <Sidebar {...{catalog, view, change, version, pending, folderList, editFolder, onLock}} settings={() => panel('settings')}/>
     <div className="content">
       <div className="topbar">
         <label className="search"><Icon name="search"/>

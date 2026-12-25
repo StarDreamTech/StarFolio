@@ -250,9 +250,54 @@ async fn run_wechat_job(h: AppHandle, id: String) -> Result<queue::Job, String> 
 }
 
 #[tauri::command]
+async fn run_douyin_job(h: AppHandle, id: String) -> Result<queue::Job, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || queue::run_douyin(&r, &id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
 async fn run_profile_job(h: AppHandle, id: String) -> Result<queue::Job, String> {
     let r = root(&h).map_err(msg)?;
     tauri::async_runtime::spawn_blocking(move || queue::run_profile(&r, &id, profile::backup))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
+fn lock_status(h: AppHandle) -> Result<bool, String> {
+    lock::is_enabled(&root(&h).map_err(msg)?).map_err(msg)
+}
+
+#[tauri::command]
+async fn unlock_app(h: AppHandle, password: String) -> Result<bool, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || lock::verify(&r, &password))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
+async fn set_lock_password(
+    h: AppHandle,
+    current: Option<String>,
+    password: String,
+) -> Result<(), String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || lock::set(&r, current.as_deref(), &password))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+
+#[tauri::command]
+async fn disable_lock_password(h: AppHandle, current: String) -> Result<(), String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || lock::disable(&r, &current))
         .await
         .map_err(|e| e.to_string())?
         .map_err(msg)
@@ -305,6 +350,11 @@ pub fn run() {
             open_bookmark,
             run_profile_job,
             run_wechat_job,
+            run_douyin_job,
+            lock_status,
+            unlock_app,
+            set_lock_password,
+            disable_lock_password,
             import_file
         ])
         .run(tauri::generate_context!())

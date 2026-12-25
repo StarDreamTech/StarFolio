@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke, preference } from './common'
 import { Icon, Panel } from './controls'
+import { autoLockOptions, LockPanel } from './lock'
 
 export function useUpdates(show) {
   const [info, setInfo] = useState({})
@@ -82,13 +83,17 @@ function Preference({name, title, field, value, options, help, save, close}) {
   </Panel>
 }
 
-export function Settings({updates, backup, path, language, zone, save, status, close}) {
+export function Settings({updates, backup, path, language, zone, save, status, close, lockEnabled, autoLock, setAutoLock, onLockChange}) {
   const {info, version, auto, busy, message, toggle, install, check} = updates
   const [sub, setSub] = useState('')
   const dismiss = () => setSub('')
   const available = sub === 'zone' ? Intl.supportedValuesOf?.('timeZone') ||
     ['Asia/Tokyo','America/New_York','America/Los_Angeles','Europe/London','Australia/Sydney'] : []
   return <Panel id="aboutPanel" title="设置" close={close} busy={busy}>
+    <h3>隐私与安全</h3><div className="settings">
+      <button id="lockBtn" onClick={() => setSub('lock')}>锁屏密码<span>{lockEnabled ? '已开启' : '未设置'}</span><Icon name="next"/></button>
+      {lockEnabled && <button id="autoLockBtn" onClick={() => setSub('autoLock')}>自动锁屏<span>{autoLockOptions[autoLock] || autoLockOptions['5']}</span><Icon name="next"/></button>}
+    </div>
     <h3>阅读偏好</h3><div className="settings">
       <button id="languageBtn" onClick={() => setSub('language')}>阅读语言<span>{languages[language]}</span><Icon name="next"/></button>
       <button id="zoneBtn" onClick={() => setSub('zone')}>显示时区<span>{zone === 'Asia/Shanghai' ? '北京时间' : zone || '跟随系统'}</span><Icon name="next"/></button>
@@ -105,6 +110,10 @@ export function Settings({updates, backup, path, language, zone, save, status, c
       <button className="quiet" id="checkUpdate" disabled={busy} onClick={check}>检查更新</button>
       {version && <button id="installUpdate" disabled={busy} onClick={() => install(backup)}>更新并重启</button>}
     </div>}
+    {sub === 'lock' && <LockPanel enabled={lockEnabled} autoLock={autoLock} setAutoLock={setAutoLock}
+      onChange={onLockChange} status={status} close={dismiss}/>}
+    {sub === 'autoLock' && <Preference name="autoLock" field="autoLock" title="自动锁屏" value={autoLock}
+      options={autoLockOptions} help="开启锁屏密码后，可按无操作时长或切出窗口自动锁定。" save={(_, v) => setAutoLock(v)} close={dismiss}/>}
     {sub === 'language' && <Preference name="language" field="readingLanguage" title="阅读语言" value={language}
       options={languages} help="可优先显示已有中文译文，未收录译文时显示原文。" save={save} close={dismiss}/>}
     {sub === 'zone' && <Preference name="zone" field="displayTimeZone" title="显示时区" value={zone}
