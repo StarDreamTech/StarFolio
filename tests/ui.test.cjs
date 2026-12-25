@@ -784,3 +784,19 @@ test('app lock hides shelf on startup, unlocks with valid password and supports 
   assert.ok(a.$('lockScreen'))
   assert.ok(!a.$('library'))
 })
+
+test('pagination supports numbered page clicks, ellipsis and jump input', async t => {
+  const rows = Array.from({length: 220}, (_, i) => row(i + 1)) // 11 pages
+  const a = await boot(t, {rows})
+  assert.equal(a.$('pageNumber').textContent, '第 1 / 11 页')
+  const nums = () => a.all('#pager .page-num').map(b => b.textContent)
+  assert.deepEqual(nums(), ['1', '2', '3', '4', '5', '11'])
+  // Click page 4 directly
+  await a.click(a.all('#pager .page-num').find(b => b.textContent === '4'))
+  assert.equal(a.$('pageNumber').textContent, '第 4 / 11 页')
+  // Jump to page 9 via jump input
+  await a.set('jumpPage', '9')
+  await a.click('jumpPageBtn')
+  assert.equal(a.$('pageNumber').textContent, '第 9 / 11 页')
+  assert.deepEqual(nums(), ['1', '7', '8', '9', '10', '11'])
+})

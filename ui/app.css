@@ -335,3 +335,13 @@ button.quiet:disabled, .album-overlay .album-step:disabled{opacity:1;color:#969c
 .lock-tabs{margin-bottom:10px}
 .frame-link{position:absolute;z-index:2;display:block;cursor:pointer;background:transparent;border-radius:3px}
 .frame-link:focus-visible{outline:2px solid var(--accent)}
+
+#pager{flex-wrap:wrap;gap:8px 10px}
+.page-nums{display:inline-flex;align-items:center;gap:4px}
+.page-num{min-width:34px;height:34px;padding:0 9px;font-variant-numeric:tabular-nums}
+.page-num.current{background:var(--primary);color:#fff;font-weight:600}
+.page-gap{padding:0 4px;color:var(--muted);user-select:none}
+.page-meta{color:var(--muted);font-size:12.5px;margin-left:4px;font-variant-numeric:tabular-nums}
+.page-jump{display:inline-flex;align-items:center;gap:6px;margin-left:4px;color:var(--muted)}
+.page-jump input{width:58px!important;padding:5px 8px;text-align:center;font-variant-numeric:tabular-nums}
+.page-jump button{padding:5px 10px}

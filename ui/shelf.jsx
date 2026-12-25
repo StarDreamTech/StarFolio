@@ -179,6 +179,7 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
     return counts
   }, [catalog,view.folder])
   const [filters, setFilters] = useState(false)
+  const [jump, setJump] = useState('')
   const title = useRef(null)
   const facets = Object.keys(labels)
   const selected = facets.filter(k => view[k]).length + Number(!!view.folder)
@@ -196,10 +197,31 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
   const count = new Set(posts.map(authorKey)).size
   function update(changes) {setView({...view, page:1, ...changes})}
   function turn(next) {
-    if (next < 1 || next > pages) return
-    update({page:next})
+    const clamped = Math.max(1, Math.min(pages, Number(next) || 1))
+    if (clamped === page) return
+    update({page:clamped})
     title.current.focus({preventScroll:true})
     window.scrollTo(0,0)
+  }
+  function pageItems() {
+    if (pages <= 7) return Array.from({length:pages}, (_, i) => i + 1)
+    const set = new Set([1, pages, page - 2, page - 1, page, page + 1, page + 2])
+    if (page <= 4) for (let i = 1; i <= 5; i++) set.add(i)
+    if (page >= pages - 3) for (let i = pages - 4; i <= pages; i++) set.add(i)
+    const nums = [...set].filter(n => n >= 1 && n <= pages).sort((a, b) => a - b)
+    const out = []
+    for (let i = 0; i < nums.length; i++) {
+      if (i > 0 && nums[i] - nums[i - 1] > 1) out.push('…' + i)
+      out.push(nums[i])
+    }
+    return out
+  }
+  function submitJump(e) {
+    e.preventDefault()
+    const n = parseInt(jump, 10)
+    if (!Number.isFinite(n)) return
+    setJump('')
+    turn(n)
   }
   return <main id="library" hidden={hidden}>
     <Sidebar {...{catalog, view, change, version, pending, folderList, editFolder, onLock}} settings={() => panel('settings')}/>
@@ -273,8 +295,20 @@ export function Shelf({hidden, catalog, view, setView, result, read, displayTime
         </div>
         <nav id="pager" aria-label="书架分页" hidden={pages === 1}>
           <button className="quiet" id="prevPage" aria-controls="items" disabled={page <= 1} onClick={() => turn(page-1)}>上一页</button>
-          <span id="pageNumber" aria-live="polite">第 {page} / {pages} 页</span>
+          <div className="page-nums" role="group" aria-label="页码">
+            {pageItems().map(item => typeof item === 'string'
+              ? <span key={item} className="page-gap" aria-hidden="true">…</span>
+              : <button key={item} type="button" className={'page-num ' + (item === page ? 'current' : 'quiet')}
+                  aria-current={item === page ? 'page' : undefined} onClick={() => turn(item)}>{item}</button>)}
+          </div>
           <button className="quiet" id="nextPage" aria-controls="items" disabled={page >= pages} onClick={() => turn(page+1)}>下一页</button>
+          <span id="pageNumber" className="page-meta" aria-live="polite">第 {page} / {pages} 页</span>
+          <form className="page-jump" onSubmit={submitJump}>
+            <label htmlFor="jumpPage">跳至</label>
+            <input id="jumpPage" type="number" min={1} max={pages} inputMode="numeric"
+              placeholder={String(page)} value={jump} onChange={e => setJump(e.target.value)} aria-label="跳转页码"/>
+            <button type="submit" className="quiet" id="jumpPageBtn" disabled={!jump.trim()}>跳转</button>
+          </form>
         </nav>
       </section>}
     </div>

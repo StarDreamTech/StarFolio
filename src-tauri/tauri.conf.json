@@ -1,5 +1,5 @@
 {
-  "$schema":"https://schema.tauri.app/config/2", "productName":"StarFolio", "version":"0.9.0", "identifier":"tech.stardream.starfolio",
+  "$schema":"https://schema.tauri.app/config/2", "productName":"StarFolio", "version":"0.9.1", "identifier":"tech.stardream.starfolio",
   "build":{"frontendDist":"../dist","beforeDevCommand":"npm run build","beforeBuildCommand":"npm run build"},
   "app":{"withGlobalTauri":true,"windows":[{"title":"星藏 · StarFolio","label":"main","width":1080,"height":760,"minWidth":380,"minHeight":430}],"security":{"csp":"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src 'self' about:; base-uri 'none'; form-action 'none'; object-src 'none'"}},
   "plugins":{"updater":{"pubkey":"","requireSignedVersion":true,"endpoints":["https://github.com/StarDreamTech/StarFolio/releases/latest/download/latest.json"]}},
