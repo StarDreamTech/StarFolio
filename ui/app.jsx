@@ -188,7 +188,6 @@ function App() {
       if (e.key === ',') {e.preventDefault(); show('settings')}
       if (e.key.toLowerCase() === 'k' && !article) {
         e.preventDefault()
-        if (view.section === 'queue') change('all')
         requestAnimationFrame(() => search.current.focus())
       }
     }
@@ -255,7 +254,8 @@ function App() {
       onLock={lockEnabled ? lockNow : null}
       paste={updates.info.desktop !== false && (() => enqueue().catch(e => status(String(e))))} queuing={queuing}
       pending={jobs.filter(j => j.state !== 'done').length} panel={show} version={updates.hint}>
-      <Queue {...{jobs,backup,change,read,status,limit,chooseLimit}} note={note || paused}
+      <Queue {...{jobs,backup,change,read,status,limit,chooseLimit,catalog,displayTime,chinese}}
+        find={view.find} tab={view.queueTab || 'all'} choose={queueTab => setView(v => ({...v,queueTab}))} note={note || paused}
         refresh={async () => {await refresh(); setPaused('')}}/>
     </Shelf>
     {article && <Reader key={article.id} rows={result.rows} settings={() => show('settings')}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Icon, Panel } from './controls'
 import { invoke, platformOf } from './common'
 
@@ -12,11 +12,27 @@ function ProfileLimit({limit,chooseLimit,id='batchSize'}) {
   </label>
 }
 
-export function Queue({jobs, note, refresh, read, status, backup, change, limit, chooseLimit}) {
+const queueTabs = {all:'全部', pending:'待处理', blocked:'待确认', done:'已归档'}
+const jobLabels = {pending:'待处理', profile_queued:'等待备份', wechat_queued:'等待备份', douyin_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
+function jobGroup(job) {
+  return job.state === 'done' || job.state === 'blocked' ? job.state : 'pending'
+}
+
+export function Queue({jobs, note, refresh, read, status, backup, change, limit, chooseLimit,
+                       catalog, displayTime, chinese, find, tab, choose}) {
   const [busy, setBusy] = useState(false)
-  const pending = jobs.filter(j => ['pending','profile_queued','wechat_queued','douyin_queued'].includes(j.state)).length
-  const blocked = jobs.filter(j => j.state === 'blocked').length
-  const labels = {pending:'待处理', profile_queued:'等待备份', wechat_queued:'等待备份', douyin_queued:'等待备份', blocked:'待人工确认', done:'已归档'}
+  const entries = useMemo(() => new Map(catalog.map(s => [s.id,s])), [catalog])
+  const query = find.trim().toLocaleLowerCase()
+  const counts = {all:0, pending:0, blocked:0, done:0}
+  const visible = jobs.filter(j => {
+    const s = entries.get(j.snapshot_id)
+    if (query && ![j.url, j.reason, j.report, j.profile && '@'+j.profile.handle, s?.author?.label, s?.title, s?.chinese_title]
+      .join(' ').toLocaleLowerCase().includes(query)) return false
+    const group = jobGroup(j)
+    counts.all++
+    counts[group]++
+    return tab === 'all' || group === tab
+  }).reverse()
   async function retry(job) {
     setBusy(true)
     try {
@@ -27,27 +43,42 @@ export function Queue({jobs, note, refresh, read, status, backup, change, limit,
   }
   return <section id="queuePanel">
     <div className="heading">
-      <h1>归档队列 <span id="queueCount">{!!jobs.length && '（'+pending+' 条待处理，'+blocked+' 条待确认）'}</span></h1>
-      <button className="quiet" id="refreshQueue" onClick={refresh}>刷新状态</button>
+      <h1>归档队列</h1><span id="queueCount" className="total-label">{counts.all} 条</span>
+      <button className="quiet" id="refreshQueue" onClick={refresh}><Icon name="refresh"/>刷新状态</button>
     </div>
+    <nav className="platforms queue-tabs" aria-label="队列状态">
+      {Object.entries(queueTabs).map(([key,label]) => <button key={key} className="quiet platform"
+        aria-pressed={tab === key} onClick={() => choose(key)}>{label}<span>{counts[key]}</span></button>)}
+    </nav>
     <div className="queue-info">
-      <div>星藏通过 EgoLite 自动备份公众号文章和 X 博主的近期新帖。<br/>其他链接由已配置的本机 Agent 处理。</div>
-      {jobs.some(j => j.profile) && <ProfileLimit id="queueLimit" {...{limit,chooseLimit}}/>}
+      <div>公众号、抖音图文和 X 博主由星藏自动备份，其他链接交给本机 Agent。</div>
+      <ProfileLimit id="queueLimit" {...{limit,chooseLimit}}/>
     </div>
-    <p role="status">{note || (!jobs.length && '队列为空，复制链接后点击上方的粘贴按钮。')}</p>
-    <ul id="queueItems">{[...jobs].reverse().map(job => {
+    <p role="status">{note}</p>
+    {!visible.length && !note && <div className="empty-platform">
+      <Icon name={query ? 'search' : 'queue'}/>
+      <p>{query ? '没有找到匹配的任务。' : !jobs.length ? '队列为空，复制链接后点击上方的粘贴按钮。' :
+        tab === 'done' ? '还没有已归档的任务。' : '目前没有'+queueTabs[tab]+'的任务。'}</p>
+      {tab !== 'all' && <button className="quiet" onClick={() => choose('all')}>全部任务</button>}
+    </div>}
+    <ul id="queueItems">{visible.map(job => {
       const {profile, state, id, url} = job
       const running = backup?.id === id
-      const wechat = platformOf(job) === 'wechat'
-      const douyin = platformOf(job) === 'douyin'
-      const title = profile ? 'X 博主 · @'+profile.handle : wechat ? '公众号 · '+url : douyin ? '抖音图文 · '+url : url
+      const platform = platformOf(job)
+      const wechat = platform === 'wechat'
+      const douyin = platform === 'douyin'
+      const entry = entries.get(job.snapshot_id)
+      const label = (chinese && entry?.chinese_title) || entry?.title
+      const title = profile ? 'X 博主 · @'+profile.handle : label || (wechat ? '公众号 · '+url : douyin ? '抖音图文 · '+url : url)
       return <li key={id}>
+        <span className={'portrait '+(platform || 'web')}><Icon name={platform || 'post'}/></span>
         <div className="job-body">
-          <strong>{title}</strong>
+          <strong title={url}>{title}</strong>
           <div className="job-meta">
-            <span className={running ? 'running' : state}>{running ? '正在备份' : labels[state]}</span>
-            {profile && ' · 最多 '+profile.limit+' 篇'}
-            {(job.reason || job.report) && ' · '+(job.reason || job.report)}
+            <span className={'job-state '+(running ? 'running' : jobGroup(job))}>{running ? '正在备份' : jobLabels[state]}</span>
+            {job.queued_at && <time dateTime={job.queued_at}>{displayTime(job.queued_at).slice(0,16)}</time>}
+            {profile && <span>最多 {profile.limit} 篇</span>}
+            {(job.reason || job.report) && <span>{job.reason || job.report}</span>}
           </div>
         </div>
         <div className="job-actions">
@@ -97,7 +128,7 @@ export function Capture({change, refresh, status, close, info, enqueue, queuing,
         required={!paste} autoComplete="off" value={link} onChange={e => {setLink(e.target.value); setError('')}}/>
       {platformOf({url:link}) === 'wechat' ? <p>星藏通过 EgoLite 备份这篇公众号文章的正文和配图，完成后可离线阅读。</p> : <>
         <ProfileLimit {...{limit,chooseLimit}}/>
-        <p>星藏通过 EgoLite 自动备份微信公众号文章和 X 博主的近期新帖。其他链接交给本机 Agent 处理。</p>
+        <p>星藏自动备份公众号文章、抖音图文和 X 博主的新帖。其他链接交给本机 Agent 处理。</p>
       </>}
       <div className="row">
         <button id="save" type="submit" disabled={busy}>

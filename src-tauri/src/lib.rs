@@ -11,6 +11,8 @@ mod brew;
 mod collection;
 #[cfg(any(feature = "app", test))]
 mod copy;
+#[cfg(any(feature = "app", test))]
+mod preview;
 pub use collection::import_collection;
 #[cfg(feature = "app")]
 mod app;

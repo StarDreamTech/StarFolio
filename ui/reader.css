@@ -7,21 +7,29 @@
 }
 *{box-sizing:border-box}
 body{background:var(--paper);color:var(--ink);font:1rem/1.8 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;margin:0;overflow-wrap:anywhere}
-main{max-width:50rem;padding:clamp(16px,var(--reader-pad,3.4vh),34px) clamp(16px,4vw,48px) 4rem;margin:auto}
+main{max-width:51rem;padding:clamp(24px,calc(var(--reader-pad,3vh) * 1.45),48px) clamp(16px,4vw,48px) 4rem;margin:auto}
 h1,h2{font-family:system-ui,sans-serif;line-height:1.4}
-h1{font-size:clamp(1.35rem,2.4vw,1.8rem);margin:.24em 0}
-header{padding-bottom:14px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(1.35rem,2.5vw,1.85rem);letter-spacing:-.02em;margin:.35em 0 .45em}
+header{padding-bottom:20px;margin-bottom:5px;border-bottom:1px solid var(--line)}
 .eyebrow,.meta,header p{color:var(--muted);font-size:.82rem;line-height:1.6;margin:0}
-.eyebrow{letter-spacing:.1em}
+.eyebrow{font-size:.75rem;font-weight:600;color:var(--accent);letter-spacing:.075em}
 .post{padding:14px 0}
-.post+.post{border-top:1px solid var(--line)}
-.body p{margin:.55em 0}
+.post+.post{padding-block:1.35rem;border-top:1px solid var(--line)}
+.body p{margin:.85em 0}
 .inline-image{height:1.3em;vertical-align:middle}
 .illustration{max-width:100%;height:auto;max-height:var(--reader-image,46vh);object-fit:contain;display:block;border-radius:.5rem}
 pre,table{display:block;max-width:100%;overflow:auto}
-pre,blockquote{padding:.6em 1em;background:var(--surface)}
-blockquote{margin-left:0}
+pre,blockquote{background:var(--surface)}
+blockquote{padding:.6em 1em;margin:1em 0;border-inline-start:3px solid var(--accent);border-radius:0 8px 8px 0}
 a{color:var(--accent);text-underline-offset:.18em}
 .missing{color:#ab612b}
 .author-avatar{width:2rem;height:2rem;border-radius:50%;object-fit:cover;vertical-align:middle;margin-inline-end:.35rem}
-.album-slot{margin:14px 0 8px;min-height:4rem}
+.album-slot{margin:1.25rem 0;min-height:4rem}
+.meta{margin-bottom:.6rem;line-height:1.9}
+.meta a,header a{text-decoration:none;font-weight:530}
+.post#p1 .body{font-size:1.05rem;line-height:1.88}
+.body h2,.body h3{margin:1.6em 0 .6em;line-height:1.5}
+.body :is(ul,ol){padding-left:1.5em}
+.body li{margin:.32em 0}
+pre{padding:1em 1.25em;border-radius:10px;line-height:1.65;font-size:.9em}
+code{font-family:ui-monospace,SFMono-Regular,monospace}

@@ -47,6 +47,7 @@ async function boot(t, {rows = [row(1)], info = {}, storage = {}, language = 'en
       case 'archive_queue': return []
       case 'read': return {html:'', css:'', site_css:''}
       case 'copy_article': return [2,1]
+      case 'thumbnail': return 'data:image/jpeg;base64,' + w.btoa(args.id)
       case 'image': return 'data:image/png;base64,' + w.btoa(args.name)
       case 'open_link': return
       default: throw Error('Unexpected IPC ' + cmd)
@@ -391,7 +392,7 @@ test('queue stays local, retries blocked jobs and keeps invalid input',async t =
 test('updates require opt-in and explicit install, handle failure and allow retry', async t => {
   const key = 'starfolio.autoUpdate'
   let fail
-  const a = await boot(t,{handlers:{
+  const a = await boot(t,{rows:[],handlers:{
     check_update:() => '1.1.0',
     install_update:() => new Promise((resolve,reject) => {fail = reject})
   }})
@@ -799,4 +800,105 @@ test('pagination supports numbered page clicks, ellipsis and jump input', async 
   await a.click('jumpPageBtn')
   assert.equal(a.$('pageNumber').textContent, '第 9 / 11 页')
   assert.deepEqual(nums(), ['1', '7', '8', '9', '10', '11'])
+})
+
+test('archive views remember separate media defaults and compact mode skips image requests', async t => {
+  const rows = [row(1,{site:'x.com',title:'春天'}), row(2,{images:0,site:'www.douyin.com'})]
+  const a = await boot(t,{rows})
+  const pick = name => a.click(a.d.querySelector('.layouts [aria-label="'+name+'"]'))
+  await a.tick()
+  assert.deepEqual(a.calls.filter(c=>c.cmd==='thumbnail').map(c=>c.args.id),['1'])
+  assert.equal(a.all('#items .cover img').length,1)
+  await pick('紧凑列表')
+  assert.equal(a.all('#items .cover').length,0)
+  await a.click('douyinBtn')
+  assert.ok(a.$('items').classList.contains('media-grid'))
+  await pick('图文列表')
+  await a.click('allPlatforms')
+  assert.ok(a.$('items').classList.contains('compact'))
+  const b=await boot(t,{rows,storage:{...a.w.localStorage}})
+  assert.equal(b.last('thumbnail'),undefined)
+  await b.click('douyinBtn')
+  assert.ok(b.$('items').classList.contains('list'))
+  await b.click(b.d.querySelector('.layouts [aria-label="卡片网格"]'))
+  await b.click(b.cards()[0])
+  assert.equal(b.last('read').id,'2')
+})
+
+test('failed previews keep the article accessible and filter chips clear independently', async t => {
+  const a=await boot(t,{rows:[row(1,{tags:['环境'],category:'摄影'}),row(2,{category:'摄影'})],
+    handlers:{thumbnail:()=>{throw Error('no image')}}})
+  await a.click('filterBtn')
+  await a.set('category','摄影')
+  await a.set('tag','环境')
+  await a.click('filterBtn')
+  assert.equal(a.cards().length,1)
+  assert.equal(a.all('.cover img').length,0)
+  await a.click(a.d.querySelector('[title="取消标签筛选"]'))
+  assert.equal(a.$('category').value,'摄影')
+  assert.equal(a.cards().length,2)
+  await a.click(a.cards()[0])
+  assert.equal(a.last('read').id,'1')
+})
+
+test('rapid layout changes cancel waiting thumbnail work and cap concurrent loads', async t => {
+  const resolvers=[]
+  const a=await boot(t,{rows:[1,2,3,4,5].map(id=>row(id)),handlers:{
+    thumbnail:()=>new Promise(resolve=>resolvers.push(resolve))
+  }})
+  assert.equal(resolvers.length,2)
+  await a.click(a.d.querySelector('[aria-label="紧凑列表"]'))
+  resolvers.forEach(resolve=>resolve(null))
+  await a.tick()
+  assert.equal(resolvers.length,2)
+  assert.equal(a.all('.cover').length,0)
+  assert.equal(a.cards().length,5)
+})
+
+test('queue search and status tabs only change presentation', async t => {
+  const jobs=[
+    {id:'a',url:'https://x.com/test/status/9',state:'pending'},
+    {id:'b',url:'https://example.org/3',state:'blocked',reason:'需确认'},
+    {id:'c',url:'https://example.org/4',state:'done',snapshot_id:'1'}
+  ]
+  const a=await boot(t,{rows:[row(1),row(2)],handlers:{archive_queue:()=>jobs}})
+  await a.click('queueBtn')
+  assert.equal(a.all('#queueItems li').length,3)
+  await a.set('find','Article 1')
+  assert.equal(a.all('#queueItems li').length,1)
+  assert.match(a.$('queueItems').textContent,/已归档/)
+  await a.set('find','example.org/4')
+  await a.click(a.d.querySelector('.job-actions button'))
+  assert.equal(a.last('read').id,'1')
+  assert.equal(a.$('nextRead').disabled,false)
+  await a.click('back')
+  assert.equal(a.$('find').value,'example.org/4')
+  await a.set('find','')
+  await a.click(a.all('.queue-tabs button')[2])
+  assert.equal(a.all('#queueItems li').length,1)
+  assert.match(a.$('queueItems').textContent,/需确认/)
+  await a.click(a.all('.queue-tabs button')[1])
+  assert.equal(a.all('#queueItems li').length,1)
+  assert.match(a.$('queueItems').textContent,/x.com/)
+  assert.equal(a.last('retry_archive'),undefined)
+  assert.equal(a.$('pending').textContent,'2')
+})
+
+test('reader language switch is local to this article and progress follows the scroll area',async t=>{
+  const a=await boot(t,{rows:[row(1,{chinese_title:'译文'}),row(2)],handlers:{
+    read:({preferChinese})=>({html:'<p>example</p>',translated:preferChinese})
+  }})
+  await a.click(a.cards()[0])
+  await a.click('toggleLanguage')
+  assert.equal(a.last('read').preferChinese,true)
+  assert.equal(a.w.localStorage.getItem('starfolio.readingLanguage'),null)
+  const area=a.d.querySelector('.reader-scroll')
+  Object.defineProperties(area,{scrollHeight:{value:900},clientHeight:{value:300}})
+  area.scrollTop=150
+  area.dispatchEvent(new a.w.Event('scroll'))
+  assert.equal(a.$('progress').style.transform,'scaleX(0.25)')
+  await a.click('nextRead')
+  assert.equal(a.last('read').preferChinese,false)
+  assert.equal(a.$('progress').style.transform,'scaleX(0)')
+  assert.equal(a.$('toggleLanguage'),null)
 })

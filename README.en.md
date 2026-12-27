@@ -15,7 +15,15 @@ open -a StarFolio
 
 Includes the `folio` CLI. This release is ad-hoc signed and has not been notarized by Apple. macOS may block first launch. Back up existing data and move any manual install aside first. In Settings, check for an update and choose **更新并重启** to upgrade through Homebrew and relaunch. Opt-in startup and daily checks are off by default.
 
-Copy an X profile URL or @handle and select **粘贴链接并加入归档队列**. The desktop app runs queued profiles in order, skips known posts and remembers your 5, 10, 20 or 40 post limit (default 40). Use **备份新帖** to check an archived profile again. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+Copy an X profile URL or @handle and select **粘贴入队**. The desktop app runs queued profiles in order, skips known posts and remembers your 5, 10, 20 or 40 post limit (default 40). Use **备份新帖** to check an archived profile again. Use an installed Ego Lite CLI to back up recent visible public posts and replies, or export a timeline or conversation with the bookmark. Only save material you may access. Coverage depends on what is visible. Stop at access restrictions. To migrate offline, import a collection directory or use `folio import-x-blog <author-folder>` with the legacy v3 index and posts directory.
+
+## Browsing the shelf
+
+Choose a list with thumbnails, a compact list, or a card grid. Douyin and Bilibili default to the grid and share a separate view preference. Previews use the first available local picture from the main post. The original files stay intact.
+
+Use ⌘K to search the current page. Click × on a filter to remove just that condition. The queue lets you search links, titles and authors and filter by pending, blocked or archived status.
+
+The thin line above the article shows reading progress. Switching between the original and a saved translation affects only the current reading session. Open the reader’s **更多阅读操作** menu to change the category, review an archive or adjust site styles.
 
 ## Media bookmarks
 
@@ -43,7 +51,7 @@ Use the thumbnail strip or arrow keys to navigate a gallery. Click a preview to 
 
 ## Link queue
 
-The desktop app processes X profiles and WeChat Official Account articles in its browser queue. Individual X posts and other articles wait for a separate local Agent to verify and archive them. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
+The desktop app processes X profiles, Douyin image posts and WeChat Official Account articles in its browser queue. Individual X posts and other articles wait for a separate local Agent to verify and archive them. Without an Agent, requests stay pending. Blocked requests show a reason and can be retried. Manual browser-file import remains available. See the [local Agent interface](docs/archive-queue.md).
 
 ## Development
 
@@ -109,7 +117,7 @@ Import legacy X v3 JSON from the shelf. A translated main post is rejected; tran
 
 Open an archive and choose **复制图文** (Copy text and pictures), then paste into an editor. By default this copies the title, main text and its saved pictures in order. Check **含评论** to include replies, their authors and pictures. No scrolling or network access is needed. Missing images are marked. Plain-text fields receive text with image descriptions; some rich-text editors may also strip images.
 
-Only an explicit copy writes to the system clipboard. On desktop, **粘贴链接并加入归档队列** reads clipboard text once and queues a single public link. The app does not monitor the clipboard. OS clipboard history or cross-device sync may retain a copy. A single copy is limited to 64 MiB, with a lower system clipboard limit on Android. Oversized copies show an error rather than silently dropping images.
+Only an explicit copy writes to the system clipboard. On desktop, **粘贴入队** reads clipboard text once and queues a single public link. The app does not monitor the clipboard. OS clipboard history or cross-device sync may retain a copy. A single copy is limited to 64 MiB, with a lower system clipboard limit on Android. Oversized copies show an error rather than silently dropping images.
 
 ### Offline author avatars (0.2.2)
 

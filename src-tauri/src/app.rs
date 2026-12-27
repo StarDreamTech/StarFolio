@@ -139,6 +139,14 @@ async fn image(h: AppHandle, id: String, name: String) -> Result<String, String>
     .map_err(msg)
 }
 #[tauri::command]
+async fn thumbnail(h: AppHandle, id: String) -> Result<Option<String>, String> {
+    let r = root(&h).map_err(msg)?;
+    tauri::async_runtime::spawn_blocking(move || preview::thumbnail(&r, &id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(msg)
+}
+#[tauri::command]
 async fn avatar_image(h: AppHandle, name: String) -> Result<String, String> {
     let r = root(&h).map_err(msg)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -342,6 +350,7 @@ pub fn run() {
             read,
             style,
             image,
+            thumbnail,
             avatar_image,
             open_link,
             save_link,

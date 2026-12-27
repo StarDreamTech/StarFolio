@@ -44,7 +44,7 @@ export function useUpdates(show) {
   }, [info, auto, check])
   async function install(backup) {
     if (!version || checking.current) return
-    if (backup) return setMessage(backup.profile ? '请等待博主备份完成后再更新。' : '请等待公众号文章备份完成后再更新。')
+    if (backup) return setMessage(backup.profile ? '请等待博主备份完成后再更新。' : backup.state === 'douyin_queued' ? '请等待抖音图文备份完成后再更新。' : '请等待公众号文章备份完成后再更新。')
     checking.current = true
     setBusy(true)
     setMessage(info.homebrew ? '正在通过 Homebrew 升级并校验，完成后会自动重启…' : '正在下载并校验签名，完成后将重启…')
@@ -91,12 +91,12 @@ export function Settings({updates, backup, path, language, zone, save, status, c
     ['Asia/Tokyo','America/New_York','America/Los_Angeles','Europe/London','Australia/Sydney'] : []
   return <Panel id="aboutPanel" title="设置" close={close} busy={busy}>
     <h3>隐私与安全</h3><div className="settings">
-      <button id="lockBtn" onClick={() => setSub('lock')}>锁屏密码<span>{lockEnabled ? '已开启' : '未设置'}</span><Icon name="next"/></button>
-      {lockEnabled && <button id="autoLockBtn" onClick={() => setSub('autoLock')}>自动锁屏<span>{autoLockOptions[autoLock] || autoLockOptions['5']}</span><Icon name="next"/></button>}
+      <button id="lockBtn" onClick={() => setSub('lock')}><Icon name="lock"/>锁屏密码<span>{lockEnabled ? '已开启' : '未设置'}</span><Icon name="next"/></button>
+      {lockEnabled && <button id="autoLockBtn" onClick={() => setSub('autoLock')}><Icon name="clock"/>自动锁屏<span>{autoLockOptions[autoLock] || autoLockOptions['5']}</span><Icon name="next"/></button>}
     </div>
     <h3>阅读偏好</h3><div className="settings">
-      <button id="languageBtn" onClick={() => setSub('language')}>阅读语言<span>{languages[language]}</span><Icon name="next"/></button>
-      <button id="zoneBtn" onClick={() => setSub('zone')}>显示时区<span>{zone === 'Asia/Shanghai' ? '北京时间' : zone || '跟随系统'}</span><Icon name="next"/></button>
+      <button id="languageBtn" onClick={() => setSub('language')}><Icon name="language"/>阅读语言<span>{languages[language]}</span><Icon name="next"/></button>
+      <button id="zoneBtn" onClick={() => setSub('zone')}><Icon name="clock"/>显示时区<span>{zone === 'Asia/Shanghai' ? '北京时间' : zone || '跟随系统'}</span><Icon name="next"/></button>
     </div>
     <h3>本机资料夹</h3><p id="location">{path}</p>
     <h3>关于与更新</h3>

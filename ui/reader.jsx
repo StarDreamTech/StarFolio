@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { aiLabel, invoke } from './common'
 import { Gallery, groupImages } from './gallery'
 import { Icon, Panel } from './controls'
@@ -76,7 +76,25 @@ function layoutArticle(doc, onLinks) {
   }}
 }
 
-function Article({article, displayTime, status}) {
+function Article({article, displayTime, status, progress}) {
+  const scroll = useRef(null)
+  useLayoutEffect(() => {
+    const area = scroll.current
+    function update() {
+      const height = area.scrollHeight - area.clientHeight
+      const fraction = height > 0 ? Math.min(1, Math.max(0, area.scrollTop / height)) : 0
+      progress.current.style.transform = 'scaleX('+fraction+')'
+    }
+    const resize = new ResizeObserver(update)
+    resize.observe(area)
+    resize.observe(area.firstElementChild)
+    area.addEventListener('scroll', update, {passive:true})
+    update()
+    return () => {
+      area.removeEventListener('scroll', update)
+      resize.disconnect()
+    }
+  }, [progress])
   const [doc, setDoc] = useState(null)
   const [albums, setAlbums] = useState([])
   const [links, setLinks] = useState([])
@@ -144,7 +162,7 @@ function Article({article, displayTime, status}) {
       time.title = '原始时间：' + time.dateTime
     }
   }, [doc, displayTime])
-  return <div className="reader-scroll"><div className="reader-content">
+  return <div className="reader-scroll" ref={scroll}><div className="reader-content">
     <iframe id="frame" scrolling="no" sandbox="allow-same-origin" title="离线阅读页" referrerPolicy="no-referrer"
       srcDoc={framePage} onLoad={event => {
         const next = event.currentTarget.contentDocument
@@ -176,6 +194,20 @@ function ArticleNav({rows, id, read, busy}) {
 }
 
 export function Reader({article, catalog, rows, read, back, refresh, displayTime, settings, busy, status, folders, editFolder}) {
+  const progress = useRef(null)
+  const menu = useRef(null)
+  useLayoutEffect(() => {
+    const element = menu.current
+    function dismiss(event) {
+      if (event.key === 'Escape' && element.open) {
+        element.open = false
+        element.querySelector('summary').focus()
+      } else if (event.type !== 'keydown' && !element.contains(event.target)) element.open = false
+    }
+    const events = ['keydown','pointerdown','focusin']
+    for (const type of events) document.addEventListener(type, dismiss)
+    return () => {for (const type of events) document.removeEventListener(type, dismiss)}
+  }, [])
   const {id, source_url} = article
   const entry = catalog.find(s => s.id === id)
   const [copying, setCopying] = useState(false)
@@ -211,7 +243,7 @@ export function Reader({article, catalog, rows, read, back, refresh, displayTime
         status('已保存分类。')
       } else {
         await invoke('style', {id, css:fields.get('css')})
-        await read(id)
+        await read(id, !!article.translated)
         status('已对该站点的全部归档应用样式。')
       }
       close()
@@ -219,25 +251,37 @@ export function Reader({article, catalog, rows, read, back, refresh, displayTime
   }
   return <section id="reader">
     <div className="tools">
-      <button className="quiet" id="back" disabled={copying} onClick={back}>← 书架</button>
+      <button className="quiet" id="back" disabled={copying} onClick={back}><Icon name="arrow"/>书架</button>
       <ArticleNav {...{rows, id, read}} busy={busy || copying}/>
-      <button id="readerSettings" className="quiet" aria-label="设置" title="设置" onClick={settings}><Icon name="gear"/></button>
       <div className="copy-tools">
-        <button id="copyArticle" disabled={copying || busy} onClick={copy}>复制图文</button>
+        <button id="copyArticle" disabled={copying || busy} onClick={copy}><Icon name="copy"/>复制图文</button>
         <label><input type="checkbox" id="copyReplies" checked={replies} disabled={!(entry?.posts > 1) || copying}
           onChange={e => setReplies(e.target.checked)}/>含评论</label>
       </div>
       <button className="quiet" id="readerFolder" disabled={!entry || busy}
-        title={folders.names[entry?.folder] || '移至文件夹'} onClick={() => editFolder({mode:'assign',article:entry})}>
+        aria-label="移至文件夹" title={folders.names[entry?.folder] || '移至文件夹'} onClick={() => editFolder({mode:'assign',article:entry})}>
         <Icon name="folder"/><span>{folders.names[entry?.folder] || '文件夹'}</span>
       </button>
-      <button className="quiet" id="categoryBtn" onClick={() => setPanel('category')}>更改分类</button>
-      <button className="quiet" id="auditBtn" onClick={() => setPanel('audit')}>AI 复核</button>
-      <button className="quiet" id="edit" onClick={() => setPanel('style')}>站点阅读样式</button>
-      {source_url && <button className="quiet" id="openOriginal"
-        onClick={() => invoke('open_link', {url:source_url}).catch(e => status('无法打开原文：'+e, true))}>打开原文 ↗</button>}
+      {entry?.chinese_title && <button className="quiet" id="toggleLanguage" disabled={busy || copying}
+        title={article.translated ? '查看英文原文' : '查看中文译文'} onClick={() => read(id, !article.translated)}>
+        <Icon name="language"/>{article.translated ? '看原文' : '看译文'}
+      </button>}
+      {source_url && <button className="quiet" id="openOriginal" title="打开原文" aria-label="打开原文"
+        onClick={() => invoke('open_link', {url:source_url}).catch(e => status('无法打开原文：'+e, true))}>
+        <Icon name="external"/><span className="label">打开原文</span>
+      </button>}
+      <button id="readerSettings" className="quiet" aria-label="设置" title="设置" onClick={settings}><Icon name="gear"/></button>
+      <details className="more-tools" ref={menu}>
+        <summary aria-label="更多阅读操作" title="更多阅读操作"><Icon name="more"/></summary>
+        <div onClick={() => {menu.current.open = false}}>
+          <button className="quiet" id="categoryBtn" onClick={() => setPanel('category')}><Icon name="tag"/>更改分类</button>
+          <button className="quiet" id="auditBtn" onClick={() => setPanel('audit')}><Icon name="check"/>AI 复核</button>
+          <button className="quiet" id="edit" onClick={() => setPanel('style')}><Icon name="filter"/>站点阅读样式</button>
+        </div>
+      </details>
+      <div ref={progress} id="progress" aria-hidden="true"/>
     </div>
-    <Article key={article.serial} {...{article, displayTime, status}}/>
+    <Article key={article.serial} {...{article, displayTime, status, progress}}/>
     {panel === 'audit' && <Panel id="auditPanel" title="归档复核" close={close}>
       <p id="auditState">{aiLabel(audit?.state)}。已复核 {audit?.reviewed_entries || 0} 条摘录。
         {audit?.model && '模型：' + audit.model + '。'}
