@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { aiLabel, invoke } from './common'
 import { Gallery, groupImages } from './gallery'
+import { linkifyReader } from './reader-links'
 import { Icon, Panel } from './controls'
 
 const framePage = `<!doctype html><html lang="zh-CN"><head>
@@ -111,13 +112,12 @@ function Article({article, displayTime, status, progress}) {
     // Only the Rust-sanitized view belongs here. Keep it in a scriptless frame.
     doc.documentElement.style.overflow = 'hidden'
     root.innerHTML = article.html
+    linkifyReader(root, article.source_url)
     function follow(event) {
       const link = event.target.closest('a[href]')
       if (!link) return
       event.preventDefault()
-      const href = link.getAttribute('href')
-      if (/^#p\d+$/.test(href)) doc.getElementById(href.slice(1))?.scrollIntoView()
-      else if (/^https?:\/\//i.test(href)) invoke('open_link', {url:href}).catch(e => status(String(e)))
+      openHref(link.getAttribute('href'))
     }
     doc.addEventListener('click', follow)
     const cache = new Map()

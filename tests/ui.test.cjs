@@ -902,3 +902,66 @@ test('reader language switch is local to this article and progress follows the s
   assert.equal(a.$('progress').style.transform,'scaleX(0)')
   assert.equal(a.$('toggleLanguage'),null)
 })
+
+test('X reader moves saved targets inline per post, including wrapped and shortened labels',async t=>{
+  const url='https://example.org/api/introduction/'
+  const short='https://t.co/test123'
+  const html='<article class="post"><div class="body"><p>相关文档：<br>'+url+
+    '<br><br>第二份 https://<br>example.org/doc…。</p><p><a href="'+short+'">'+url+
+    '</a></p><p><a href="https://t.co/next">https://\nexample.org/doc…</a></p>'+
+    '<p><a href="https://example.net">附件</a></p></div></article>'+
+    '<article class="post"><div class="body"><p>'+url+'</p><p><a href="https://t.co/reply">'+url+'</a></p></div></article>'
+  const a=await boot(t,{handlers:{read:()=>({html,source_url:'https://x.com/test/status/123'})}})
+  await a.click(a.cards()[0])
+  const doc=await a.frame()
+  const [main,reply]=doc.querySelectorAll('.body')
+  assert.equal(main.children.length,2)
+  assert.equal(main.firstElementChild.querySelectorAll('br').length,3)
+  assert.deepEqual([...main.querySelectorAll('a')].map(l=>l.getAttribute('href')),[short,'https://t.co/next','https://example.net'])
+  assert.equal(main.textContent,'相关文档：'+url+'第二份 https://example.org/doc…。附件')
+  assert.equal(reply.children.length,1)
+  assert.equal(reply.querySelector('a').href,'https://t.co/reply')
+  assert.equal(a.last('open_link'),undefined)
+  await a.click(main.querySelector('p:first-child a'))
+  assert.deepEqual(a.calls.filter(c=>c.cmd==='open_link').map(c=>c.args.url),[short])
+})
+
+test('plain HTTP links work in articles and replies without eating punctuation or touching markup and code',async t=>{
+  const html='<header>https://header.example</header><article class="post"><div class="body">'+
+    '<p>文档（https://example.org/wiki/Foo_(bar)），再看 https://site.example/中文?x=1&amp;y=2#top。</p>'+
+    '<p><a href="https://old.example/">https://display.example/</a></p>'+
+    '<code>https://code.example</code><pre>https://pre.example</pre>'+
+    '<p>javascript:alert(1) file:///tmp/test https://me:pass@site.example/ https://... https://example.org/long…</p></div></article>'+
+    '<article class="post"><div class="body"><p>(http://other.example/a). &lt;img onerror=bad&gt;</p></div></article>'
+  const a=await boot(t,{handlers:{read:()=>({html,source_url:'https://example.org/blog'})}})
+  await a.click(a.cards()[0])
+  const doc=await a.frame()
+  assert.deepEqual([...doc.querySelectorAll('a')].map(l=>l.getAttribute('href')),[
+    'https://example.org/wiki/Foo_(bar)','https://site.example/中文?x=1&y=2#top','https://old.example/','http://other.example/a'])
+  assert.equal(doc.querySelector('img,a a'),null)
+  assert.equal(doc.querySelector('.body p').textContent,'文档（https://example.org/wiki/Foo_(bar)），再看 https://site.example/中文?x=1&y=2#top。')
+  await a.click(doc.querySelector('article:last-child a'))
+  assert.equal(a.last('open_link').url,'http://other.example/a')
+})
+
+test('every line of a wrapped reader link opens the saved URL via the parent click layer',async t=>{
+  const url='https://docs.example.org/guide'
+  const html='<article class="post"><div class="body"><p>'+url+'</p></div></article>'
+  const a=await boot(t,{handlers:{read:()=>({html})}})
+  await a.click(a.cards()[0])
+  const frame=a.$('frame')
+  const doc=frame.contentDocument
+  doc.open()
+  doc.write(frame.srcdoc)
+  doc.close()
+  doc.defaultView.HTMLAnchorElement.prototype.getClientRects=()=>[
+    {top:32,left:20,width:82,height:19},{top:51,left:20,width:41,height:19}
+  ]
+  frame.dispatchEvent(new a.w.Event('load'))
+  await a.tick()
+  const layers=a.all('.frame-link')
+  assert.equal(layers.length,2)
+  assert.equal(layers[1].style.top,'51px')
+  for (const layer of layers) await a.click(layer)
+  assert.deepEqual(a.calls.filter(c=>c.cmd==='open_link').map(c=>c.args.url),[url,url])
+})

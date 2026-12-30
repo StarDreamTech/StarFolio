@@ -25,6 +25,8 @@ Use ⌘K to search the current page. Click × on a filter to remove just that co
 
 The thin line above the article shows reading progress. Switching between the original and a saved translation affects only the current reading session. Open the reader’s **更多阅读操作** menu to change the category, review an archive or adjust site styles.
 
+The reader recognizes plain HTTP and HTTPS URLs in posts and replies. When an X archive has a separate link matching the URL in the text, the reader moves that link back into the paragraph and keeps its saved destination. This also works on existing archives. Standalone HTML stays unchanged.
+
 ## Media bookmarks
 
 Use **新建归档 → 收藏链接** to save a link and optional title locally. Click an X, WeChat, Douyin, Zhihu or Bilibili icon to filter the shelf. Click again to clear it. Combine platform filters with folders and search. Queue a WeChat article to capture its visible text and static images with EgoLite. Douyin and Bilibili cards display available local covers and like counts.
